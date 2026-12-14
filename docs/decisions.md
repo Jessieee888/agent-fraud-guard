@@ -29,3 +29,11 @@ profile still validates against the 0.5.0 models.
 `training` group of the same `.venv` instead of a separate environment; `uv.lock`
 pins every version, which is what rule 9 needs. Revisit only if a training library
 conflicts with ADK. `ap2` is locked to git commit e1ea56d via `uv.lock`.
+
+## 2026-12-14: Smoke test result (codelab agent, unchanged)
+Passed with `gemini-3.8-flash` on the AI Studio free tier (`.env` in `agent_payments/`):
+search -> lookup -> create_checkout -> complete_purchase -> user approval -> order
+`ord_fbf151b8`, total $16.20. AP2 mandates verified by the mock merchant, and the
+UCP 2026-08-25 profile validates with `ucp-sdk` 0.5.0. No model change needed.
+Note for step 5: the agent called `complete_purchase` right after `create_checkout`
+without asking the user in text; only ADK's `require_confirmation` stopped it.

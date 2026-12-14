@@ -121,3 +121,12 @@ Cut line if time runs short: steps 1 to 6, 8 and 11 are required. Cut the autoen
 ## 10. Commands
 
 TODO: fill this section as commands are confirmed to work (install, run the agent, start the mock store, run tests, run the API locally, run the dashboard). Do not guess commands. Check the codelab's run instructions first.
+
+Confirmed (run from the repo root):
+
+| Task | Command |
+|---|---|
+| Install everything | `uv sync --all-groups` |
+| Start the mock stores (ports 8081, 8082) | `uv run python -m agent_payments.merchants` |
+
+Agent: `.env` goes in `agent_payments/` (ADK searches there, then parent folders). The agent was driven programmatically with ADK's `InMemoryRunner` in the smoke test; `adk web` / `adk run` are not yet confirmed here.
