@@ -14,3 +14,18 @@ The codelab uses Google Cloud (Vertex AI). This project uses an AI Studio API ke
 (`GOOGLE_GENAI_USE_VERTEXAI=FALSE`, `GOOGLE_API_KEY`). If the codelab model
 (`gemini-3.8-flash`) is not usable on the free tier, the model name will change
 and be recorded here.
+
+## 2026-12-14: Pin `ucp-sdk==0.5.0`
+Unpinned, uv installs `ucp-sdk` 20260825.0.0 (date-style version, sorts highest).
+That release moved all schemas into one `_generated.py`, so the codelab imports
+(`ucp_sdk.models.schemas.profile`, `...shopping.catalog_lookup`, etc.) fail.
+0.5.0 is the only published version tested that has all four imports
+(0.4.x lacks `schemas.profile`). Pinned in `pyproject.toml`; codelab files unchanged.
+To confirm at the smoke test: the mock store's `UCP_VERSION = "2026-08-25"`
+profile still validates against the 0.5.0 models.
+
+## 2026-12-14: Python 3.12, one venv with dependency groups
+`.python-version` pins 3.12 (installed: 3.12.10). Training libraries live in the
+`training` group of the same `.venv` instead of a separate environment; `uv.lock`
+pins every version, which is what rule 9 needs. Revisit only if a training library
+conflicts with ADK. `ap2` is locked to git commit e1ea56d via `uv.lock`.
