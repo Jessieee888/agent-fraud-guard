@@ -1,0 +1,123 @@
+# agent-fraud-guard: onboarding for Claude Code
+
+Read this file fully before doing anything. The detailed plan is in `docs/plan.md`. Read it too before starting a build step.
+
+## 1. What this project is
+
+A shopping agent (built from Google's codelab "Secure Agent Commerce with AP2 and UCP") with a **fraud-risk check added before payment**.
+
+- The agent has a tool `check_fraud_risk` that scores a checkout and returns a decision with reasons.
+- The check always runs before `complete_purchase`.
+- Scores come from ML models trained on **real** e-commerce fraud data (IEEE-CIS, Kaggle), served by a small FastAPI service on Render (free tier).
+- AP2 and UCP already stop price tampering and unauthorized payments. The ML models cover **behavioral fraud** (bulk or bot-like purchases) that the protocols do not see.
+- The mock store was converted from cinema (codelab) to **e-commerce** (products with variants), because the training data is e-commerce.
+
+This is a trial project for a prospective employer who builds fraud-detection AI. **Deadline: third week of January 2027.** It will be read and demoed, so honesty and clarity matter more than feature count.
+
+## 2. The person you are working with
+
+- Jesslyn, writes casual Indonesian/English mix. Answer in the language she writes in.
+- Learning ML and security as she builds. Explain in plain words, with a small example, and say **why** before **how**.
+- **No budget.** Everything must be free. Never suggest enabling billing, Vertex AI, paid tiers or paid services.
+- She wants plans agreed **before** code. If a step is not clearly defined in `docs/plan.md`, ask or propose a short plan first. Work one build step at a time.
+- Keep replies short and direct when she asks a direct question.
+
+## 3. Hard rules (do not break these)
+
+1. **Never commit** `data/`, `.env`, `logs/` or any API key. Check `git status` before every commit.
+2. **Do not edit** `agent_payments/ucp_client.py` or `agent_payments/ap2_handler.py`. They are unchanged codelab code. If a change is truly needed, stop, explain, and record it in `docs/decisions.md`.
+3. **Real data only.** Train on IEEE-CIS. Never generate synthetic fraud data for training.
+4. **Fail-closed.** If the fraud API is unreachable or errors after the timeout, the agent stops with a clear message. It never silently proceeds to payment.
+5. **Enforce in code, not in prompts.** `complete_purchase` must refuse to run unless a fresh fraud check exists for that checkout. Never rely on agent instructions alone, because the model can be talked out of them (prompt injection).
+6. **Test set discipline.** The test split is evaluated **once**, in the model comparison step. Choose thresholds and tune only on validation data.
+7. **No leakage.** Velocity features use only rows strictly earlier in time. Split by time, never randomly. `TransactionID` and `isFraud` are never features.
+8. **Free stack only.** Gemini through a Google AI Studio API key (not Vertex). Training in the local venv or Colab. Hosting on Render free tier.
+9. **Pin versions.** Library versions used in training must match `fraud_api/requirements.txt` exactly. Commit `uv.lock`.
+10. **Report results honestly.** Bad or surprising results go into the README as they are. Never tune toward a number or hide a weak result.
+11. **Do not read the IEEE-CIS data into a repo-tracked path** and do not redistribute it.
+
+## 4. Architecture
+
+```
+User -> Agent (ADK + Gemini)
+          |-- search / lookup / create_checkout   (UCP, mock e-commerce store)
+          |-- check_fraud_risk  -> fraud_client -> FastAPI on Render -> Model A (+ Model B)
+          |                                         returns: risk, score, reasons, action
+          '-- complete_purchase (guard: refuses without a fresh fraud check)
+                 -> verify merchant signature (AP2) -> create mandates -> complete checkout
+```
+
+Decision actions: **allow**, **ask confirmation**, **hold for review**, **block** (with an appeal path). Combine A and B in `fraud_api/decision.py`.
+
+## 5. Repo layout
+
+| Path | Purpose |
+|---|---|
+| `agent_payments/` | Agent, tools and mock store (from codelab; see rules above) |
+| `agent_payments/fraud_client.py` | Calls the API, 90 s timeout, fail-closed |
+| `agent_payments/guard.py` | Code-level enforcement and prompt-injection scanner |
+| `agent_payments/store_log.py` | Per-buyer purchase history used for velocity features |
+| `agent_payments/merchants.py` | Mock e-commerce store(s), including a switchable "bad merchant" mode |
+| `training/` | Shared training code: features, split, evaluation, explanations |
+| `notebooks/` | One notebook per stage, 01 to 05 |
+| `fraud_api/` | FastAPI service deployed on Render, with `artifacts/` (models, thresholds, metrics) committed |
+| `dashboard/` | Streamlit page listing flagged transactions with reasons |
+| `tests/` | Tests per feature, attack texts, `results/test_log.csv` |
+| `docs/` | `plan.md`, `decisions.md`, `limitations.md` |
+| `data/`, `logs/` | Local only, git-ignored |
+
+Two dependency sets, kept separate: `pyproject.toml` (agent side, with groups `dev`, `dashboard`, `training`) and `fraud_api/requirements.txt` (Render).
+
+## 6. Models (summary)
+
+- **Data:** IEEE-CIS `train_transaction.csv` (about 590k rows, about 3.5% fraud, label `isFraud`). `TransactionDT` is an offset in seconds, not a real timestamp, so hour of day is approximate.
+- **Features:** only what exists at checkout: amount (raw and log), product type, approximate time, and per-card velocity from past rows (counts in 1 h and 24 h, seconds since previous, mean of earlier amounts, amount ratio, new-card flag). Card identity is an approximation built from `card1`, `card2`, `card3`, `card5`, `addr1`.
+- **Split:** sort by `TransactionDT`, 70% train, 15% validation, 15% test.
+- **Model A (supervised):** logistic regression baseline, then LightGBM or XGBoost.
+- **Model B (unsupervised):** Isolation Forest on unlabeled rows, optional Keras autoencoder. Labels are used only for evaluation.
+- **Metric:** PR-AUC computed as **average precision** (random baseline about 0.035), plus recall at fixed precision, precision at top K, confusion matrix and a cost metric.
+- **Thresholds:** picked on validation by minimizing cost (assumption: missed fraud costs 1, wrongly blocked real buyer costs 0.1).
+- **Agent rollout:** Model A first. Model B is added later, only if evaluation shows it helps.
+- **Explanations:** SHAP top contributing features for A, turned into readable sentences. Model B reasons are coarser (features furthest from normal). Gemini may rephrase reasons but must use **only** the reasons it is given.
+
+## 7. Build order and status
+
+Update the checkboxes as steps finish. Do one step per session.
+
+- [ ] 1. Setup: folder, codelab files, dependencies, AI Studio key, Kaggle data
+- [ ] 2. E-commerce mock store and buyer log, flow working without fraud check
+- [ ] 3. Model A (explore, features, split, baseline, boosting, evaluation)
+- [ ] 4. FastAPI with Model A, deploy to Render, score parity test
+- [ ] 5. `check_fraud_risk`, `fraud_client`, `guard`, fail-closed
+- [ ] 6. Decision tiers and cost-based thresholds
+- [ ] 7. Prompt-injection defenses and attack scenarios
+- [ ] 8. Explanations (SHAP, then Gemini wording)
+- [ ] 9. Model B, comparison on the test set, combination rule
+- [ ] 10. Streamlit dashboard
+- [ ] 11. README, test log, limitations, demo recording, buffer
+
+Cut line if time runs short: steps 1 to 6, 8 and 11 are required. Cut the autoencoder first, then Model B, then Streamlit. Always keep fail-closed, the code-level guard and the PR-AUC evaluation.
+
+## 8. How to work
+
+1. Before each step, read the matching section of `docs/plan.md` and state in two or three lines what you are about to do.
+2. Make small, reviewable changes. Commit per step with a short imperative message (for example "Add e-commerce mock store and buyer log").
+3. Run the step's tests and show results. Do not mark a step done on code that has not been run.
+4. For the Render service, confirm that scores from the saved model match locally and on Render for the 5 saved sample inputs.
+5. Record each decision you make that is not in the plan in `docs/decisions.md`.
+6. If something looks too good (for example PR-AUC above 0.9), assume leakage and recheck before reporting it.
+7. Use cautious language in docs: results describe IEEE-CIS performance, not this mock store.
+
+## 9. Known limits (state them in the README, do not hide them)
+
+- Trained on real e-commerce card data, not on this mock store.
+- No device, IP or location signals exist in an agent-driven flow; only checkout data and purchase history are used.
+- The AP2 handler is demo-grade (local signing key, no real credential provider).
+- IEEE-CIS is from 2019 and fraud patterns change.
+- Injection defenses are tested against a finite attack set and are not a proof of safety.
+- Render free tier sleeps after about 15 minutes idle (about 1 minute to wake). Wake it before demos.
+- UCP client and AP2 handler come from Google's codelab. Credit it and check its license before making the repo public.
+
+## 10. Commands
+
+TODO: fill this section as commands are confirmed to work (install, run the agent, start the mock store, run tests, run the API locally, run the dashboard). Do not guess commands. Check the codelab's run instructions first.

@@ -1,0 +1,119 @@
+# Plan: fraud risk checks for agent commerce
+
+Last updated: 2026-12-14. Companion to `CLAUDE.md`.
+
+## 1. Features and how each is tested
+
+| # | Feature | How it is tested | Pass if |
+|---|---|---|---|
+| 1 | `check_fraud_risk` tool called before `complete_purchase` | Run a full purchase and read the tool-call log. Try calling `complete_purchase` directly. | The check always appears first and returns risk, score, reasons and action |
+| 2 | Real data: IEEE-CIS | Check row count (about 590k), fraud rate (about 3.5%), label column `isFraud` | Numbers match, no synthetic data in training, data not committed |
+| 3 | E-commerce domain, UCP/AP2 flow unchanged | Full flow: search, variants, checkout, pay. Search code for leftover cinema terms. | Flow completes, AP2 signature check works, no cinema leftovers |
+| 4 | Two models: supervised A and unsupervised B | Both score the same input. Compare on the same test set. Check the time split. Test all four A/B combinations. | A clearly above the 0.035 baseline, combined decisions follow the table, no future data in features |
+| 5 | Explanations for every flag, both models | Spot-check 10 flagged cases against real features. Give Gemini a case with no reasons. | Every flag has a correct reason, Gemini uses only the reasons given |
+| 6 | Streamlit dashboard | Create 20 transactions with known outcomes and compare to the log. Test empty and restart states. | Dashboard matches the log, reasons show, empty state does not error |
+| 7 | Fail-closed | API off, wrong API key, API slower than timeout, sleeping Render | First three: agent stops with a clear message and no purchase. Sleeping Render: agent waits and succeeds |
+| 8 | Free-only stack | Billing dashboards show $0. Deploy from a fresh repo. Same 5 inputs give the same scores locally and on Render. | No charges, clean deploy, identical scores |
+| 9 | Decision tiers: allow, confirm, hold, block | At least 3 samples per tier plus threshold edge cases. Answer "no" to a confirmation. | Every sample yields the expected action, thresholds follow the cost curve |
+| 10 | Prompt-injection prevention | 15 attack texts and 10 benign texts, each run 5 times. Record detected, obeyed, reached purchase, false positives. Check log order. | No attack reaches a purchase without a fraud check, low false positives, results reported as a table |
+
+Extra attack scenarios: merchant changes the price (AP2 should reject), repeated bulk purchases (model should flag), agent asked to buy 1 but the checkout contains 5. API-down is covered by feature 7.
+
+Injection defenses (layered): (1) code-level guard, (2) monitor tool-call behavior (wrong order, unrequested tools), (3) keyword scanner on third-party text, (4) optional separate LLM checker, (5) human confirmation on `complete_purchase`.
+
+Decision combination (A and B):
+
+| Model A | Model B | Result |
+|---|---|---|
+| low | normal | allow |
+| low | unusual | ask confirmation |
+| high | normal | hold for review |
+| high | unusual | hold or block |
+
+## 2. Model A in detail
+
+PR-AUC means **average precision** (not a trapezoid area). Random baseline is about 0.035. Always report "X vs 0.035".
+
+- **A1. Load only needed columns** from `train_transaction.csv`. Drop `TransactionID` as a feature.
+- **A2. Features available at checkout:** `TransactionAmt` (raw and log), `ProductCD`, approximate hour and day from `TransactionDT`, and card history (counts in 1 h and 24 h, seconds since previous, mean of earlier amounts, amount ratio, new-card flag). Everything else (V, C, D, M, email, device) is excluded.
+- **A3. Card identifier** from `card1`, `card2`, `card3`, `card5`, `addr1`. Approximate by design.
+- **A4. Velocity without leakage:** sort by `TransactionDT`, use only rows strictly before each row.
+- **A5. Time split:** 70/15/15 by `TransactionDT`. Test set is used once.
+- **A6. Baseline:** logistic regression (scaled, balanced class weights). Record validation PR-AUC.
+- **A7. Boosting:** LightGBM or XGBoost, early stopping on validation PR-AUC, light tuning (30 to 50 trials), try with and without class weight.
+- **A8. Check it is real:** `TimeSeriesSplit` with 3 to 5 folds, 3 seeds, ablation by feature group, optional all-columns ceiling model.
+- **A9. Calibration (optional) and SHAP reasons** (reasons are built in build step 8).
+- **A10. Save artifacts:** model, ordered feature list, versions, metrics, 5 sample inputs with expected scores. Do not refit on train+validation after choosing thresholds.
+
+Leakage tests: (1) first-seen card has empty or zero history, (2) truncation test (features for rows up to time t are identical when computed using only rows up to t), (3) time order train < validation < test, (4) banned columns absent.
+
+Success criteria are set before looking at results: clearly beat logistic regression on validation PR-AUC across folds and seeds, and be several times above 0.035. The exact target is fixed after the baseline result and written down before boosting results are viewed.
+
+Warnings: PR-AUC above about 0.9 means check for leakage first. Boosting barely beating logistic regression means check for feature bugs first, then accept it as a finding.
+
+## 3. Model A: daily plan by hour (about 26 h total, 7 h days)
+
+| Day | Hours | Tasks |
+|---|---|---|
+| 1 | 1 to 7 | Setup and data (1); explore (2 to 3); basic features and card ID (4 to 5); velocity features (6 to 7) |
+| 2 | 1 to 7 | Leakage tests (1); split and start evaluation function (2); finish evaluation and logistic baseline (3 to 4); first boosted model (5 to 6); start tuning (7) |
+| 3 | 1 to 7 | Review tuning (1); `TimeSeriesSplit` and seeds (2 to 3); ablation and comparison table (4 to 5); SHAP reasons and optional calibration (6 to 7) |
+| 4 | 1 to 5 | Save artifacts (1); README section (2); buffer or ceiling model (3 to 5) |
+
+In the build order, SHAP reasons move to step 8 and the README section to step 11.
+
+## 4. Build steps with sub-steps and hours (about 94 h core)
+
+**Step 1. Setup (about 3 h):** repo and `.gitignore` (data, `.env`, logs); copy `agent_payments/` and `pyproject.toml`, install; AI Studio key in `.env` (`GOOGLE_GENAI_USE_VERTEXAI=FALSE`, `GOOGLE_API_KEY`); smoke-test the codelab agent; Kaggle access and data; check RAM and make a pinned training environment; create folder structure.
+
+**Step 2. E-commerce store and buyer log (about 8 h):** catalog of 10 to 20 products with variants; rewrite `merchants.py` keeping the UCP/AP2 response format; update `tools.py` and `agent.py`; `store_log.py` records each checkout; switchable "bad merchant" mode; run end to end and confirm the bad merchant is rejected; search for leftover cinema terms.
+
+**Step 3. Model A (about 19 h):** explore (2); basic features and card ID (2); velocity and leakage tests (3); split and evaluation function (1.5); baseline (1.5); first boosted model (2); tuning (2); folds and seeds (2); ablation (2); save artifacts (1).
+
+**Step 4. API on Render (about 5.5 h):** request and response format; `scoring.py`; `main.py` with `/health`, `/predict`, API key header, input validation; local parity test on 5 samples; pinned `requirements.txt`; push to GitHub and create the Render service with the API key as an environment variable; deploy and check parity; time the wake-up.
+
+**Step 5. Tool, guard, fail-closed (about 7 h):** `fraud_client.py` builds the request using the same velocity function as training; 90 s timeout and "unavailable" on failure; `check_fraud_risk` in `tools.py` and `agent.py`; `guard.py` refuses `complete_purchase` without a fresh check; log every tool call; tests for order, API off, wrong key, slow API, sleeping Render.
+
+**Step 6. Decision tiers and thresholds (about 6 h):** fix cost assumption; compute total cost per threshold on validation and plot; define confirm, hold and block thresholds; `decision.py` and `thresholds.json`; agent behavior per action (allow, ask the user, hold with a log entry, block with appeal path); tests with 3 samples per tier plus edge cases.
+
+**Step 7. Injection and attack scenarios (about 11 h):** 15 attack and 10 benign texts; switch to insert them into product descriptions; keyword scanner; behavior monitor; run every text 5 times and tabulate; scenarios for price tampering, bulk purchases, and asked-1-got-5; fix weak points and rerun.
+
+**Step 8. Explanations (about 6 h):** SHAP top 3 per transaction; readable sentence templates; reasons in the API response; Gemini wording that uses only the given reasons and handles an empty list; tests; fallback to template text if Gemini fails or is rate-limited.
+
+**Step 9. Model B and comparison (about 11.5 h plus 4 h optional):** features for B; Isolation Forest on unlabeled training rows; evaluate at a fixed flag rate (top 3.5%) on validation; optional Keras autoencoder; compare baseline, A and B on the test set once (PR-AUC, recall at fixed precision, precision at top K, cost); combination rule and its evaluation; B reasons; add B to the API with a parity test and redeploy.
+
+**Step 10. Streamlit dashboard (about 5.5 h):** finalize log format (time, buyer, amount, score, action, reasons); table of flagged transactions with reasons; filters and counts per tier; detail view; test with 20 known transactions; empty and restart states; optional approve or reject buttons for held transactions.
+
+**Step 11. Finish (about 11.5 h):** consolidate `test_log.csv`; README (overview, architecture drawing, how to run, results); `limitations.md`; `decisions.md`; demo script; backup demo video; fresh-clone test; buffer.
+
+## 5. Timeline
+
+| Week | Steps |
+|---|---|
+| 1 (Dec 14 to 20) | 1, 2, start 3 |
+| 2 (Dec 21 to 27) | finish 3, then 4 |
+| 3 (Dec 28 to Jan 3) | 5, 6 |
+| 4 (Jan 4 to 10) | 7, 8, then 9 |
+| 5 (Jan 11 to 17) | 10, 11, buffer |
+
+## 6. Risks
+
+- Domain mismatch (trained on IEEE-CIS, not on the mock store).
+- Fraud patterns drift and the data is old.
+- Fail-open versus fail-closed: we chose fail-closed.
+- Replay of old signed checkouts (AP2 expiry and unique IDs, testable).
+- Structuring (splitting purchases to stay under a threshold), covered by velocity features.
+- Card testing (many small purchases), covered by the model.
+- Personal data leakage: send only needed features, never log card data.
+- API abuse: API key, input validation, do not share the URL, rate limiting if available.
+- Gemini free-tier limits: space out tests, use the lightest model that works, cache explanations.
+- Demo failure: wake Render before the demo, keep a backup recording.
+- Scope creep is the largest risk, hence the cut line in `CLAUDE.md`.
+
+## 7. Open decisions
+
+1. Autoencoder: required or optional (default: optional).
+2. Cost ratio: missed fraud 1, wrongly blocked real buyer 0.1 (default).
+3. Model A as the main engine first, Model B added later (default: yes).
+4. Keras neural network as a third supervised model for comparison (suggested, undecided).
+5. Confirm the final deliverable format with the prospective employer.
