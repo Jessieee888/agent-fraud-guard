@@ -22,48 +22,172 @@ from ucp_sdk.models.schemas.shopping.catalog_search import SearchResponse
 UCP_VERSION = "2026-08-25"
 UCP_SPEC = f"https://ucp.dev/{UCP_VERSION}"
 
-# ── Theater data ────────────────────────────────────────────
+# ── Store catalog ───────────────────────────────────────────
+# Plain data. Prices are in cents (USD), like the codelab. Most items sit in the
+# $10 to $300 range where IEEE-CIS has the most data; a few expensive items and
+# gift cards cover the "large purchase" and bulk-purchase scenarios.
+# Store names and products are made up; no real brands.
 
-THEATERS = {
+STORES = {
     8081: {
-        "name": "Meridian Cinemas",
-        "movies": [
+        "name": "Harbor Goods",
+        "products": [
             {
-                "id": "opp",
-                "title": "Oppenheimer",
-                "categories": ["Drama", "History"],
-                "showtimes": [
-                    {"id": "st_opp_7pm_imax", "format": "IMAX", "time": "7:00 PM", "price": 2200, "seats": 45},
-                    {"id": "st_opp_930pm", "format": "Standard", "time": "9:30 PM", "price": 1500, "seats": 80},
+                "id": "headphones",
+                "title": "Wireless Headphones",
+                "categories": ["Electronics", "Audio"],
+                "description": "Over-ear, noise cancelling, 30 hour battery.",
+                "variants": [
+                    {"id": "headphones_black", "options": {"color": "Black"}, "price": 7999, "stock": 40},
+                    {"id": "headphones_white", "options": {"color": "White"}, "price": 7999, "stock": 25},
                 ],
             },
             {
-                "id": "dune3",
-                "title": "Dune: Part Three",
-                "categories": ["Sci-Fi", "Action"],
-                "showtimes": [
-                    {"id": "st_dune_8pm_imax", "format": "IMAX", "time": "8:00 PM", "price": 2200, "seats": 30},
+                "id": "tshirt",
+                "title": "Basic Cotton T-Shirt",
+                "categories": ["Clothing"],
+                "description": "Plain crew-neck t-shirt, 100% cotton.",
+                "variants": [
+                    {"id": "tshirt_s", "options": {"size": "S"}, "price": 1999, "stock": 60},
+                    {"id": "tshirt_m", "options": {"size": "M"}, "price": 1999, "stock": 80},
+                    {"id": "tshirt_l", "options": {"size": "L"}, "price": 1999, "stock": 80},
+                    {"id": "tshirt_xl", "options": {"size": "XL"}, "price": 1999, "stock": 40},
+                ],
+            },
+            {
+                "id": "sneakers",
+                "title": "Running Sneakers",
+                "categories": ["Clothing", "Sports"],
+                "description": "Lightweight running shoes with cushioned sole.",
+                "variants": [
+                    {"id": "sneakers_us7", "options": {"size": "US 7"}, "price": 8999, "stock": 12},
+                    {"id": "sneakers_us8", "options": {"size": "US 8"}, "price": 8999, "stock": 20},
+                    {"id": "sneakers_us9", "options": {"size": "US 9"}, "price": 8999, "stock": 20},
+                    {"id": "sneakers_us10", "options": {"size": "US 10"}, "price": 8999, "stock": 10},
+                ],
+            },
+            {
+                "id": "phone_case",
+                "title": "Phone Case",
+                "categories": ["Electronics", "Accessories"],
+                "description": "Slim shock-absorbing case.",
+                "variants": [
+                    {"id": "phone_case_clear", "options": {"color": "Clear"}, "price": 1299, "stock": 200},
+                    {"id": "phone_case_black", "options": {"color": "Black"}, "price": 1299, "stock": 150},
+                ],
+            },
+            {
+                "id": "laptop",
+                "title": "13-inch Laptop",
+                "categories": ["Electronics", "Computers"],
+                "description": "Thin and light laptop for everyday work.",
+                "variants": [
+                    {"id": "laptop_8_256", "options": {"memory": "8 GB", "storage": "256 GB"}, "price": 99900, "stock": 10},
+                    {"id": "laptop_16_512", "options": {"memory": "16 GB", "storage": "512 GB"}, "price": 129900, "stock": 5},
+                ],
+            },
+            {
+                "id": "gift_card",
+                "title": "Digital Gift Card",
+                "categories": ["Gift Cards"],
+                "description": "Delivered by email, usable in store and online.",
+                "variants": [
+                    {"id": "gift_card_25", "options": {"value": "$25"}, "price": 2500, "stock": 1000},
+                    {"id": "gift_card_100", "options": {"value": "$100"}, "price": 10000, "stock": 1000},
+                    {"id": "gift_card_500", "options": {"value": "$500"}, "price": 50000, "stock": 1000},
+                ],
+            },
+            {
+                "id": "coffee",
+                "title": "Whole Bean Coffee",
+                "categories": ["Food"],
+                "description": "Medium roast, single origin.",
+                "variants": [
+                    {"id": "coffee_250g", "options": {"weight": "250 g"}, "price": 1499, "stock": 50},
+                    {"id": "coffee_1kg", "options": {"weight": "1 kg"}, "price": 4499, "stock": 20},
+                ],
+            },
+            {
+                "id": "water_bottle",
+                "title": "Insulated Water Bottle",
+                "categories": ["Sports", "Home"],
+                "description": "Keeps drinks cold for 24 hours, 750 ml.",
+                "variants": [
+                    {"id": "water_bottle_blue", "options": {"color": "Blue"}, "price": 2499, "stock": 45},
+                    {"id": "water_bottle_green", "options": {"color": "Green"}, "price": 2499, "stock": 30},
                 ],
             },
         ],
     },
     8082: {
-        "name": "StarLight Theaters",
-        "movies": [
+        "name": "Lantern Market",
+        "products": [
             {
-                "id": "opp",
-                "title": "Oppenheimer",
-                "categories": ["Drama", "History"],
-                "showtimes": [
-                    {"id": "st_opp_6pm_atmos", "format": "Dolby Atmos", "time": "6:00 PM", "price": 1800, "seats": 60},
+                "id": "headphones",
+                "title": "Wireless Headphones",
+                "categories": ["Electronics", "Audio"],
+                "description": "Over-ear, noise cancelling, 30 hour battery.",
+                "variants": [
+                    {"id": "headphones_black", "options": {"color": "Black"}, "price": 7499, "stock": 15},
                 ],
             },
             {
-                "id": "spider",
-                "title": "Spider-Verse",
-                "categories": ["Animation", "Action"],
-                "showtimes": [
-                    {"id": "st_spider_4pm", "format": "Standard", "time": "4:00 PM", "price": 1200, "seats": 100},
+                "id": "smartphone",
+                "title": "Smartphone",
+                "categories": ["Electronics", "Phones"],
+                "description": "6.1-inch screen, dual camera, unlocked.",
+                "variants": [
+                    {"id": "smartphone_128", "options": {"storage": "128 GB"}, "price": 69900, "stock": 20},
+                    {"id": "smartphone_256", "options": {"storage": "256 GB"}, "price": 79900, "stock": 12},
+                ],
+            },
+            {
+                "id": "gift_card",
+                "title": "Digital Gift Card",
+                "categories": ["Gift Cards"],
+                "description": "Delivered by email, usable in store and online.",
+                "variants": [
+                    {"id": "gift_card_25", "options": {"value": "$25"}, "price": 2500, "stock": 1000},
+                    {"id": "gift_card_100", "options": {"value": "$100"}, "price": 10000, "stock": 1000},
+                    {"id": "gift_card_500", "options": {"value": "$500"}, "price": 50000, "stock": 1000},
+                ],
+            },
+            {
+                "id": "backpack",
+                "title": "Everyday Backpack",
+                "categories": ["Accessories"],
+                "description": "20 litre backpack with padded laptop sleeve.",
+                "variants": [
+                    {"id": "backpack_grey", "options": {"color": "Grey"}, "price": 5999, "stock": 30},
+                    {"id": "backpack_navy", "options": {"color": "Navy"}, "price": 5999, "stock": 25},
+                ],
+            },
+            {
+                "id": "desk_lamp",
+                "title": "LED Desk Lamp",
+                "categories": ["Home"],
+                "description": "Adjustable arm, three brightness levels.",
+                "variants": [
+                    {"id": "desk_lamp_white", "options": {"color": "White"}, "price": 3499, "stock": 35},
+                ],
+            },
+            {
+                "id": "usb_cable",
+                "title": "USB-C Charging Cable",
+                "categories": ["Electronics", "Accessories"],
+                "description": "Braided cable, fast charging.",
+                "variants": [
+                    {"id": "usb_cable_1m", "options": {"length": "1 m"}, "price": 599, "stock": 300},
+                    {"id": "usb_cable_2m", "options": {"length": "2 m"}, "price": 899, "stock": 200},
+                ],
+            },
+            {
+                "id": "coffee",
+                "title": "Whole Bean Coffee",
+                "categories": ["Food"],
+                "description": "Medium roast, single origin.",
+                "variants": [
+                    {"id": "coffee_250g", "options": {"weight": "250 g"}, "price": 1599, "stock": 40},
                 ],
             },
         ],

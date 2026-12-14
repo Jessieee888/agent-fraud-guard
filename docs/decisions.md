@@ -37,3 +37,9 @@ search -> lookup -> create_checkout -> complete_purchase -> user approval -> ord
 UCP 2026-08-25 profile validates with `ucp-sdk` 0.5.0. No model change needed.
 Note for step 5: the agent called `complete_purchase` right after `create_checkout`
 without asking the user in text; only ADK's `require_confirmation` stopped it.
+
+## 2026-12-14: Data check
+`data/raw/train_transaction.csv` (git-ignored): 590,540 rows, 394 columns, fraud
+rate 0.035, `TransactionDT` spans about 182 days, `TransactionID` unique.
+Only `train_transaction.csv` is used; `train_identity.csv` (device, browser) is not
+needed because those signals do not exist in an agent-driven checkout.

@@ -84,7 +84,7 @@ Two dependency sets, kept separate: `pyproject.toml` (agent side, with groups `d
 
 Update the checkboxes as steps finish. Do one step per session.
 
-- [ ] 1. Setup: folder, codelab files, dependencies, AI Studio key, Kaggle data
+- [x] 1. Setup: folder, codelab files, dependencies, AI Studio key, Kaggle data
 - [ ] 2. E-commerce mock store and buyer log, flow working without fraud check
 - [ ] 3. Model A (explore, features, split, baseline, boosting, evaluation)
 - [ ] 4. FastAPI with Model A, deploy to Render, score parity test
