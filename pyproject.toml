@@ -1,0 +1,18 @@
+[project]
+name = "agent-fraud-guard"
+version = "0.1.0"
+description = "Shopping agent using UCP and AP2, with fraud-risk checks before payment"
+requires-python = ">=3.11"
+dependencies = [
+    "google-adk",
+    "fastapi",
+    "uvicorn",
+    "httpx",
+    "ucp-sdk",
+    "ap2 @ git+https://github.com/google-agentic-commerce/AP2.git@main",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+dashboard = ["streamlit"]
+training = ["pandas", "scikit-learn", "lightgbm", "shap", "matplotlib", "jupyter"]
