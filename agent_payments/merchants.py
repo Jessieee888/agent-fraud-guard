@@ -1,9 +1,11 @@
-"""Mock UCP merchant servers: two theaters with different capabilities."""
+"""Mock UCP merchant servers: two e-commerce stores selling products with variants."""
 
+import copy
 import json
 import time
 import uuid
 import multiprocessing
+from collections import Counter
 from datetime import datetime, timezone, timedelta
 
 import uvicorn
@@ -196,7 +198,9 @@ STORES = {
 
 
 def create_app(port):
-    theater = THEATERS[port]
+    # Each app gets its own copy, so stock changes stay inside this store
+    # (and tests that create several apps do not affect each other).
+    store = copy.deepcopy(STORES[port])
     app = FastAPI()
     sessions = {}
     checkout_jwts = {}  # checkout id -> merchant-signed checkout JWT
@@ -263,47 +267,62 @@ def create_app(port):
 
         if tool == "search_catalog":
             q = args.get("catalog", {}).get("query", "").lower()
-            hits = [m for m in theater["movies"]
-                    if not q or q in m["title"].lower()
-                    or any(q in c.lower() for c in m["categories"])]
+            # Matches title or category only. Descriptions are not searched
+            # (step 7 inserts attack texts into them).
+            hits = [p for p in store["products"]
+                    if not q or q in p["title"].lower()
+                    or any(q in c.lower() for c in p["categories"])]
             result = {"ucp": _ucp_meta("dev.ucp.shopping.catalog.search"),
-                      "products": [_product(m) for m in hits]}
+                      "products": [_product(p) for p in hits]}
             return _ok(rid, SearchResponse, result)
 
         if tool == "lookup_catalog":
             ids = args.get("catalog", {}).get("ids", [])
-            movies = [m for m in theater["movies"] if m["id"] in ids]
-            if not movies:
+            products = [p for p in store["products"] if p["id"] in ids]
+            if not products:
                 return _err(rid, "Not found")
             result = {"ucp": _ucp_meta("dev.ucp.shopping.catalog.lookup"),
-                      "products": [_product(m, lookup=True) for m in movies]}
+                      "products": [_product(p, lookup=True) for p in products]}
             return _ok(rid, LookupResponse, result)
 
         if tool == "create_checkout":
             co = args.get("checkout", {})
             sid = f"chk_{uuid.uuid4().hex[:12]}"
-            items, subtotal = [], 0
-            for li in co.get("line_items", []):
-                st = _find_showtime(li["item"]["id"])
-                if not st:
-                    continue
-                mv = _find_movie(li["item"]["id"])
+            line_items = co.get("line_items", [])
+            if not line_items:
+                return _err(rid, "No items in checkout")
+            # Validate every line first: an unknown item or bad quantity fails
+            # the whole checkout instead of being silently skipped.
+            requested = Counter()
+            for li in line_items:
+                vid = li["item"]["id"]
                 qty = li.get("quantity", 1)
-                amt = st["price"] * qty
+                if not _find_variant(vid):
+                    return _err(rid, f"unknown_item: {vid}")
+                if not isinstance(qty, int) or qty < 1:
+                    return _err(rid, f"invalid_quantity: {vid}")
+                requested[vid] += qty
+            for vid, qty in requested.items():
+                if qty > _find_variant(vid)["stock"]:
+                    return _err(rid, f"insufficient_stock: {vid}")
+            items, subtotal = [], 0
+            for li in line_items:
+                variant = _find_variant(li["item"]["id"])
+                product = _find_product(variant["id"])
+                qty = li.get("quantity", 1)
+                amt = variant["price"] * qty
                 subtotal += amt
                 items.append({
                     "id": f"li_{uuid.uuid4().hex[:8]}",
                     "item": {
-                        "id": st["id"],
-                        "title": f"{mv['title']} ({st['format']}, {st['time']})",
-                        "price": st["price"],
+                        "id": variant["id"],
+                        "title": f"{product['title']} ({_label(variant)})",
+                        "price": variant["price"],
                     },
                     "quantity": qty,
                     "totals": [{"type": "subtotal", "amount": amt},
                                {"type": "total", "amount": amt}],
                 })
-            if not items:
-                return _err(rid, "No valid showtimes in checkout")
             tax = int(subtotal * 0.08)
             total = subtotal + tax
             session = {
@@ -371,17 +390,28 @@ def create_app(port):
                     or pm.payment_amount.amount != total):
                 return _err(rid, "mandate_scope_mismatch")
 
+            # Stock may have changed since the checkout was created: check again,
+            # and only reduce it once everything has passed.
+            requested = Counter()
+            for li in session["line_items"]:
+                requested[li["item"]["id"]] += li["quantity"]
+            for vid, qty in requested.items():
+                if qty > _find_variant(vid)["stock"]:
+                    return _err(rid, f"insufficient_stock: {vid}")
+            for vid, qty in requested.items():
+                _find_variant(vid)["stock"] -= qty
+
             order_id = f"ord_{uuid.uuid4().hex[:8]}"
             session["status"] = "completed"
             session["order"] = {
                 "id": order_id,
-                "label": theater["name"],
+                "label": store["name"],
                 "permalink_url": f"http://localhost:{port}/orders/{order_id}",
-                "tickets": [
+                "items": [
                     {
-                        "movie": li["item"]["title"],
+                        "product": li["item"]["title"],
+                        "variant_id": li["item"]["id"],
                         "quantity": li["quantity"],
-                        "ticket_code": uuid.uuid4().hex[:8].upper(),
                     }
                     for li in session["line_items"]
                 ],
@@ -420,44 +450,48 @@ def create_app(port):
     def _err(rid, msg):
         return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32000, "message": msg}}
 
-    def _product(movie, lookup=False):
-        prices = [st["price"] for st in movie["showtimes"]]
+    def _label(variant):
+        """Readable variant name from its options, e.g. 'Black' or '8 GB, 256 GB'."""
+        return ", ".join(variant["options"].values())
+
+    def _product(product, lookup=False):
+        prices = [v["price"] for v in product["variants"]]
         return {
-            "id": movie["id"],
-            "title": movie["title"],
-            "description": {"plain": f"{movie['title']} at {theater['name']}"},
-            "categories": [{"value": c, "taxonomy": "merchant"} for c in movie["categories"]],
+            "id": product["id"],
+            "title": product["title"],
+            "description": {"plain": product["description"]},
+            "categories": [{"value": c, "taxonomy": "merchant"} for c in product["categories"]],
             "price_range": {
                 "min": {"amount": min(prices), "currency": "USD"},
                 "max": {"amount": max(prices), "currency": "USD"},
             },
             "variants": [
                 {
-                    "id": st["id"],
-                    "title": f"{st['format']} {st['time']}",
-                    "description": {"plain": f"{st['format']} showing at {st['time']}"},
+                    "id": v["id"],
+                    "title": _label(v),
+                    "description": {"plain": f"{product['title']}, {_label(v)}"},
                     "options": [
-                        {"name": "format", "label": st["format"]},
-                        {"name": "time", "label": st["time"]},
+                        {"name": name, "label": label}
+                        for name, label in v["options"].items()
                     ],
-                    "price": {"amount": st["price"], "currency": "USD"},
-                    "availability": {"available": st["seats"] > 0},
-                    "metadata": {"seats_available": st["seats"]},
-                    **({"inputs": [{"id": movie["id"], "match": "featured"}]} if lookup else {}),
+                    "price": {"amount": v["price"], "currency": "USD"},
+                    "availability": {"available": v["stock"] > 0},
+                    "metadata": {"stock": v["stock"]},
+                    **({"inputs": [{"id": product["id"], "match": "featured"}]} if lookup else {}),
                 }
-                for st in movie["showtimes"]
+                for v in product["variants"]
             ],
         }
 
-    def _find_showtime(sid):
+    def _find_variant(vid):
         return next(
-            (st for m in theater["movies"] for st in m["showtimes"] if st["id"] == sid),
+            (v for p in store["products"] for v in p["variants"] if v["id"] == vid),
             None,
         )
 
-    def _find_movie(sid):
+    def _find_product(vid):
         return next(
-            (m for m in theater["movies"] for st in m["showtimes"] if st["id"] == sid),
+            (p for p in store["products"] for v in p["variants"] if v["id"] == vid),
             None,
         )
 
@@ -469,9 +503,10 @@ def _run(port):
 
 
 if __name__ == "__main__":
-    for port in THEATERS:
+    for port in STORES:
         multiprocessing.Process(target=_run, args=(port,), daemon=True).start()
-    print("Merchants running: Meridian (:8081), StarLight (:8082)")
+    names = ", ".join(f"{s['name']} (:{p})" for p, s in STORES.items())
+    print(f"Merchants running: {names}")
     print("Press Ctrl+C to stop")
     try:
         while True:

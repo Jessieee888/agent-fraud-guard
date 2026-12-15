@@ -43,3 +43,24 @@ without asking the user in text; only ADK's `require_confirmation` stopped it.
 rate 0.035, `TransactionDT` spans about 182 days, `TransactionID` unique.
 Only `train_transaction.csv` is used; `train_identity.csv` (device, browser) is not
 needed because those signals do not exist in an agent-driven checkout.
+
+## 2026-12-15: Store logic for products (step 2, sub-task 2)
+`merchants.py` now serves `STORES` (products with variants). UCP/AP2 parts are unchanged
+(discovery, `_sign`, mandate verification, `_ok`/`_err` format, 8% tax, 10 min expiry).
+Behavior changes from the codelab, and why:
+- Stock is checked at checkout and again at completion, and reduced only after AP2
+  verification passes. Needed for realistic bulk-purchase scenarios (step 7).
+- An unknown item or a quantity below 1 fails the whole checkout. The codelab silently
+  skipped unknown items, which could let a buyer get a different cart than asked for.
+- Search matches title and category only, not descriptions (step 7 puts attack texts there).
+- Each `create_app` gets its own copy of the catalog, so stock changes do not leak
+  between stores or tests.
+- No shipping address or delivery, to keep scope small (listed as a limitation).
+Observed, not changed: replaying the same signed mandates after a purchase is rejected
+(`mandate_scope_mismatch`, because completion re-signs the checkout), so stock is reduced
+once. Checkout expiry (`expires_at`) is not enforced at completion; revisit in step 7.
+Cinema names remain inside the codelab files we do not edit (`ucp_client.py`:
+`cineagent.example` profile URL; `ap2_handler.py`: key id `cineagent-user-key`).
+They are identifiers only and are not shown to users.
+`pyproject.toml` gets `[tool.pytest.ini_options] pythonpath = ["."]` so tests can import
+`agent_payments`.

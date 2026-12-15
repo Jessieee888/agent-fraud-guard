@@ -16,3 +16,6 @@ dependencies = [
 dev = ["pytest"]
 dashboard = ["streamlit"]
 training = ["pandas", "scikit-learn", "lightgbm", "shap", "matplotlib", "jupyter"]
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

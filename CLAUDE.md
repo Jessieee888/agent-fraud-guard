@@ -128,5 +128,6 @@ Confirmed (run from the repo root):
 |---|---|
 | Install everything | `uv sync --all-groups` |
 | Start the mock stores (ports 8081, 8082) | `uv run python -m agent_payments.merchants` |
+| Run tests | `uv run pytest` |
 
 Agent: `.env` goes in `agent_payments/` (ADK searches there, then parent folders). The agent was driven programmatically with ADK's `InMemoryRunner` in the smoke test; `adk web` / `adk run` are not yet confirmed here.
