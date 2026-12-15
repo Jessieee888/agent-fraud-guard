@@ -85,7 +85,7 @@ Two dependency sets, kept separate: `pyproject.toml` (agent side, with groups `d
 Update the checkboxes as steps finish. Do one step per session.
 
 - [x] 1. Setup: folder, codelab files, dependencies, AI Studio key, Kaggle data
-- [ ] 2. E-commerce mock store and buyer log, flow working without fraud check
+- [x] 2. E-commerce mock store and buyer log, flow working without fraud check
 - [ ] 3. Model A (explore, features, split, baseline, boosting, evaluation)
 - [ ] 4. FastAPI with Model A, deploy to Render, score parity test
 - [ ] 5. `check_fraud_risk`, `fraud_client`, `guard`, fail-closed
@@ -131,4 +131,4 @@ Confirmed (run from the repo root):
 | Start with one store cheating (testing) | `uv run python -m agent_payments.merchants --bad 8082:bad_signature` (modes: `bad_signature`, `tampered_price`, `resigned_price`) |
 | Run tests | `uv run pytest` |
 
-Agent: `.env` goes in `agent_payments/` (ADK searches there, then parent folders). The agent was driven programmatically with ADK's `InMemoryRunner` in the smoke test; `adk web` / `adk run` are not yet confirmed here.
+Agent: `.env` goes in `agent_payments/` (ADK searches there, then parent folders). Optional `AGENT_MODEL=<model>` in `.env` picks the Gemini model (default `gemini-3.8-flash`); each model has its own free daily quota. The agent was driven programmatically with ADK's `InMemoryRunner` in the smoke test; `adk web` / `adk run` are not yet confirmed here.

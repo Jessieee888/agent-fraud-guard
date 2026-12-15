@@ -190,3 +190,16 @@ another store. A test checks the names match `merchants.STORES`. Rerun picked th
   tampered store this is the fake amount (80989), not what the user saw. Before velocity
   features use the log (step 3/5), decide which events and amounts count, so a bad store
   cannot inflate a buyer's history.
+
+## 2026-12-15: Cinema leftovers and Step 2 closed (step 2, sub-task 7)
+Searched every git-tracked file for cinema terms (cinema, theater, movie, film, showtime,
+screening, seat, ticket, booking, cine..., plus screen, show, hall, row, venue, event,
+checked by hand). Our own code, tests and notebooks have none; the hits were false alarms
+(a phone "screen", purchase-log "event" and "row"). Two identifiers remain in the
+unchanged codelab files (`cineagent.example` profile URL, `cineagent-user-key` key id).
+Decision: leave them (hard rule 2) and document them in `docs/limitations.md`; overriding
+them from `tools.py` was rejected as a hidden edit of codelab behavior.
+Step 2 acceptance ("flow completes, AP2 signature check works, no cinema leftovers"):
+the flow completes with Gemini, AP2 rejects `bad_signature` and `tampered_price` in e2e
+runs, and no leftovers outside the two codelab files. `uv run pytest`: 49 passed,
+1 xfailed (the `resigned_price` gap, for step 5). Step 2 marked done.
