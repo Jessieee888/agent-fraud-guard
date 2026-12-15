@@ -1,21 +1,17 @@
 """Tests for the agent tools (agent_payments/tools.py), without Gemini.
 
-Both stores run in memory. A small router transport sends each HTTP request
-from the codelab's UCPClient to the store app on the matching port, so the
-tools run unchanged and no server is needed.
+Both stores run in memory (see store_fixtures.py), so no server is needed.
 """
 
 import asyncio
 import json
 from types import SimpleNamespace
 
-import httpx
 from google.adk.tools import FunctionTool
+from store_fixtures import in_memory_stores
 
 from agent_payments import store_log, tools
 from agent_payments.agent import root_agent
-from agent_payments.merchants import create_app
-from agent_payments.ucp_client import UCPClient
 
 HARBOR = "http://localhost:8081"
 LANTERN = "http://localhost:8082"
@@ -24,30 +20,13 @@ LANTERN = "http://localhost:8082"
 BUYER = SimpleNamespace(user_id="buyer_a")
 
 
-class _Router(httpx.AsyncBaseTransport):
-    """Deliver each request to the in-memory store app for its port."""
-
-    def __init__(self, apps):
-        self.transports = {port: httpx.ASGITransport(app=app) for port, app in apps.items()}
-
-    async def handle_async_request(self, request):
-        return await self.transports[request.url.port].handle_async_request(request)
-
-
 def run(body, discover=True):
-    """Run an async test body with fresh stores and a fresh UCP client."""
+    """Run an async test body with fresh in-memory stores."""
     async def main():
-        ucp = UCPClient(platform_keys=[tools._ap2.public_key])
-        ucp.client = httpx.AsyncClient(
-            transport=_Router({8081: create_app(8081), 8082: create_app(8082)}))
-        original, tools._ucp = tools._ucp, ucp
-        try:
+        async with in_memory_stores():
             if discover:
                 await tools.discover_stores()
             return await body()
-        finally:
-            tools._ucp = original
-            await ucp.close()
     return asyncio.run(main())
 
 

@@ -112,3 +112,13 @@ temporary file through `PURCHASE_LOG_PATH` (set for every test in `tests/conftes
 - Not yet confirmed with Gemini: the end-to-end run hit the AI Studio free-tier limit
   (`RESOURCE_EXHAUSTED`) on the first request. Tool-level tests pass; rerun the Gemini
   check when the quota resets.
+
+## 2026-12-15: Runtime test with a scripted fake model (closes the open sub-task 4 check)
+`tests/test_agent_runtime.py` runs the real agent (`root_agent` with its real tools and
+`require_confirmation`) through ADK's `InMemoryRunner`, with a scripted `BaseLlm` instead
+of Gemini. It confirms that ADK fills `tool_context` with the session user: purchases
+by `buyer_a` and `buyer_b` are logged under their own ids, nothing is paid before the
+user approves, and the model never sends a buyer. No Gemini call, so it runs in every
+`uv run pytest`. Checked that it fails when `tools.py` logs a fixed buyer instead.
+The in-memory store setup moved to `tests/store_fixtures.py`, shared by
+`test_tools.py` and this test. A Gemini end-to-end run is still planned in sub-task 6.
