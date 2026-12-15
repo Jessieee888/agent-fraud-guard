@@ -10,14 +10,17 @@ from types import SimpleNamespace
 from google.adk.tools import FunctionTool
 from store_fixtures import in_memory_stores
 
-from agent_payments import store_log, tools
+from agent_payments import merchants, store_log, tools
 from agent_payments.agent import root_agent
 
 HARBOR = "http://localhost:8081"
 LANTERN = "http://localhost:8082"
 
 # Stand-in for the ToolContext ADK injects in a real run (only user_id is used)
-BUYER = SimpleNamespace(user_id="buyer_a")
+def buyer():
+    """Stand-in for ADK's ToolContext: the session's buyer and a fresh session state."""
+    return SimpleNamespace(user_id="buyer_a", state={})
+
 
 
 def run(body, discover=True):
@@ -41,6 +44,13 @@ def test_discover_finds_both_stores():
     stores = json.loads(run(tools.discover_stores, discover=False))
     assert [s["merchant_url"] for s in stores] == [HARBOR, LANTERN]
     assert all("dev.ucp.shopping.checkout" in s["capabilities"] for s in stores)
+    assert [s["store_name"] for s in stores] == ["Harbor Goods", "Lantern Market"]
+
+
+def test_agent_store_names_match_the_mock_stores():
+    # The agent keeps its own name list; it must agree with what the stores call themselves
+    for url, name in tools.STORE_NAMES.items():
+        assert merchants.STORES[int(url.rsplit(":", 1)[1])]["name"] == name
 
 
 def test_search_merges_a_product_sold_by_both_stores():
@@ -54,6 +64,8 @@ def test_search_merges_a_product_sold_by_both_stores():
     assert stores[LANTERN]["variants"][0]["price"] == 7499
     # Descriptions are shown per store (step 7 puts attack texts into one store)
     assert "noise cancelling" in stores[HARBOR]["description"]
+    assert stores[HARBOR]["store_name"] == "Harbor Goods"
+    assert stores[LANTERN]["store_name"] == "Lantern Market"
 
 
 def test_search_empty_query_lists_every_product_once():
@@ -64,20 +76,20 @@ def test_search_empty_query_lists_every_product_once():
 def test_unknown_product_and_variant_return_readable_errors():
     detail = json.loads(run(lambda: tools.get_product_detail("no_such_product", HARBOR)))
     assert "Not found" in detail["error"]
-    co = json.loads(run(lambda: tools.create_checkout(HARBOR, "no_such_variant", BUYER, 1)))
+    co = json.loads(run(lambda: tools.create_checkout(HARBOR, "no_such_variant", buyer(), 1)))
     assert "unknown_item: no_such_variant" in co["error"]
 
 
 def test_checkout_totals_in_cents():
-    co = json.loads(run(lambda: tools.create_checkout(LANTERN, "usb_cable_1m", BUYER, 3)))
+    co = json.loads(run(lambda: tools.create_checkout(LANTERN, "usb_cable_1m", buyer(), 3)))
     totals = {t["type"]: t["amount"] for t in co["totals"]}
     assert totals == {"subtotal": 1797, "tax": 143, "total": 1940}  # tax = int(1797 * 0.08)
 
 
 def test_full_purchase_through_the_tools():
     async def body():
-        co = json.loads(await tools.create_checkout(HARBOR, "gift_card_100", BUYER, 2))
-        return json.loads(await tools.complete_purchase(co["id"], HARBOR, BUYER))
+        co = json.loads(await tools.create_checkout(HARBOR, "gift_card_100", buyer(), 2))
+        return json.loads(await tools.complete_purchase(co["id"], HARBOR, buyer()))
     done = run(body)
     assert done["status"] == "completed"
     assert done["order"]["items"] == [
@@ -96,8 +108,8 @@ def test_buyer_is_not_a_parameter_gemini_can_fill():
 
 def test_purchase_logs_created_then_completed_for_the_session_buyer():
     async def body():
-        co = json.loads(await tools.create_checkout(HARBOR, "gift_card_100", BUYER, 2))
-        await tools.complete_purchase(co["id"], HARBOR, BUYER)
+        co = json.loads(await tools.create_checkout(HARBOR, "gift_card_100", buyer(), 2))
+        await tools.complete_purchase(co["id"], HARBOR, buyer())
         return co["id"]
     checkout_id = run(body)
     events = store_log.history("buyer_a", before_ts=float("inf"))
@@ -112,16 +124,16 @@ def test_purchase_logs_created_then_completed_for_the_session_buyer():
 
 
 def test_failed_checkout_creation_logs_nothing():
-    run(lambda: tools.create_checkout(HARBOR, "no_such_variant", BUYER, 1))
+    run(lambda: tools.create_checkout(HARBOR, "no_such_variant", buyer(), 1))
     assert store_log.history("buyer_a", before_ts=float("inf")) == []
 
 
 def test_rejected_payment_is_logged_as_failed_and_still_raised():
     async def body():
-        co = json.loads(await tools.create_checkout(HARBOR, "coffee_250g", BUYER, 1))
-        await tools.complete_purchase(co["id"], HARBOR, BUYER)
+        co = json.loads(await tools.create_checkout(HARBOR, "coffee_250g", buyer(), 1))
+        await tools.complete_purchase(co["id"], HARBOR, buyer())
         try:  # paying the same checkout again, with freshly signed mandates
-            await tools.complete_purchase(co["id"], HARBOR, BUYER)
+            await tools.complete_purchase(co["id"], HARBOR, buyer())
         except Exception as e:
             return str(e)
         return None

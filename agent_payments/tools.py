@@ -12,15 +12,50 @@ from . import store_log
 from .ucp_client import UCPClient
 from .ap2_handler import AP2Handler
 
-# Initialize clients directly
-_merchant_urls = ["http://localhost:8081", "http://localhost:8082"]
+# Stores this agent knows, with the names users call them by. UCP discovery has
+# no name field, and a name the store sent about itself could be faked (a bad
+# store calling itself "Harbor Goods"), so the agent keeps its own list.
+STORE_NAMES = {
+    "http://localhost:8081": "Harbor Goods",
+    "http://localhost:8082": "Lantern Market",
+}
+_merchant_urls = list(STORE_NAMES)
 _ap2 = AP2Handler()
 _ucp = UCPClient(platform_keys=[_ap2.public_key])
+
+
+SIGNATURE_ERROR = "Merchant signature is missing or invalid"
+BLOCKED_KEY = "blocked_merchants"  # session state: stores that failed AP2 verification
 
 
 def _error(e: Exception) -> str:
     """Turn a store or lookup error into a JSON message the agent can read."""
     return json.dumps({"error": str(e)})
+
+
+def _is_blocked(tool_context: ToolContext, merchant_url: str) -> bool:
+    return merchant_url in tool_context.state.get(BLOCKED_KEY, [])
+
+
+def _block(tool_context: ToolContext, merchant_url: str) -> None:
+    """Block a store for the rest of the session.
+
+    Kept in ADK session state, which Gemini can neither see nor change, so the
+    block holds even if the model is told (or decides) to try again.
+    Assigns a new list: ADK saves state changes made by assignment.
+    """
+    if not _is_blocked(tool_context, merchant_url):
+        tool_context.state[BLOCKED_KEY] = tool_context.state.get(BLOCKED_KEY, []) + [merchant_url]
+
+
+def _blocked_error(merchant_url: str) -> str:
+    return json.dumps({
+        "error": f"Store {merchant_url} failed AP2 signature verification earlier "
+                 "in this session and is blocked",
+        "paid": False,
+        "next_step": "Tell the user this store cannot be trusted and nothing was "
+                     "paid. Do not retry at this store.",
+    })
 
 
 def _log(event: str, tool_context: ToolContext, merchant_url: str,
@@ -47,14 +82,17 @@ def _log(event: str, tool_context: ToolContext, merchant_url: str,
 async def discover_stores() -> str:
     """Discover the available online stores and what they support, via UCP.
 
-    Call this first, before searching or buying. Stores are identified by
-    their URL (merchant_url), which the other tools need.
+    Call this first, before searching or buying. Each store has a store_name
+    (what the user calls it, for example "Lantern Market") and a merchant_url
+    (what the other tools need). Always pick the merchant_url whose store_name
+    matches the store the user asked for.
     """
     stores = []
     for url in _merchant_urls:
         info = await _ucp.discover(url)
         stores.append(
             {
+                "store_name": STORE_NAMES[url],
                 "merchant_url": url,
                 "capabilities": info["capabilities"],
                 "payment_handlers": info["payment_handlers"],
@@ -71,7 +109,8 @@ async def search_products(query: str = "") -> str:
             "headphones" or "clothing". Use "" to browse everything.
 
     Returns a list of products. For each product, every store that sells it is
-    listed under "stores" with its own description and variants. A variant is
+    listed under "stores" (keyed by merchant_url) with its store_name, its own
+    description and variants. A variant is
     the exact thing you buy (a color, size, storage option...), with its id,
     options, price in cents (1999 = $19.99) and stock.
     """
@@ -92,6 +131,7 @@ async def search_products(query: str = "") -> str:
                     "stores": {},
                 }
             all_products[pid]["stores"][url] = {
+                "store_name": STORE_NAMES[url],
                 "description": product.get("description", {}).get("plain", ""),
                 "variants": [
                     {
@@ -139,6 +179,8 @@ async def create_checkout(
             Use a variant id, not a product id.
         quantity: How many to buy. Must be the number the user asked for.
     """
+    if _is_blocked(tool_context, merchant_url):
+        return _blocked_error(merchant_url)  # store not contacted, nothing logged
     try:
         result = await _ucp.mcp_call(merchant_url, "create_checkout", {
             "checkout": {
@@ -157,7 +199,17 @@ async def create_checkout(
 async def complete_purchase(
     checkout_id: str, merchant_url: str, tool_context: ToolContext
 ) -> str:
-    """Complete purchase with AP2 payment authorization."""
+    """Complete purchase with AP2 payment authorization.
+
+    If this returns an error, nothing was paid: tell the user what went wrong.
+    Do not start a new checkout to retry on your own.
+
+    Args:
+        checkout_id: The checkout id from create_checkout.
+        merchant_url: The store URL of that checkout.
+    """
+    if _is_blocked(tool_context, merchant_url):
+        return _blocked_error(merchant_url)  # store not contacted, nothing logged
     merchant = _ucp.merchants[merchant_url]
 
     # 1. Get the checkout and verify the merchant's signature on it
@@ -166,9 +218,15 @@ async def complete_purchase(
     )
     checkout_jwt = _ap2.verify_merchant_authorization(checkout, merchant["keys"])
     if not checkout_jwt:
-        error = "Merchant signature is missing or invalid"
-        _log("failed", tool_context, merchant_url, checkout, detail=error)
-        return json.dumps({"error": error})
+        _log("failed", tool_context, merchant_url, checkout, detail=SIGNATURE_ERROR)
+        _block(tool_context, merchant_url)
+        return json.dumps({
+            "error": SIGNATURE_ERROR,
+            "paid": False,
+            "next_step": "The store's checkout could not be verified, so nothing was "
+                         "signed or paid. Tell the user. This store is now blocked "
+                         "for this session: do not retry at it.",
+        })
 
     # 2. Create and sign the CheckoutMandate and PaymentMandate
     # In production, this step asks the user to approve on a trusted device

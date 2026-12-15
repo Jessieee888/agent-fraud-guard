@@ -142,3 +142,51 @@ can reach the store could flip it).
   this demo signs automatically. Planned fix in step 5: the guard records the total when
   the fraud check runs and refuses payment if it changed. Tracked by an `xfail(strict=True)`
   test, which will fail loudly once the fix lands so it can be turned into a normal test.
+
+## 2026-12-15: Gemini model chosen by setting, light model for development (step 2, sub-task 6)
+The first sub-task 6 run stopped on its first call: the AI Studio free tier allows
+20 requests per day for `gemini-3.8-flash` (from the 429 error), the quota day resets at
+midnight Pacific time, and the earlier smoke and sub-task 3 runs had used it. One purchase
+takes about 5 to 8 model requests, so about 3 purchases fit in a day per model.
+Quotas are counted per model, so `agent.py` now reads an optional `AGENT_MODEL` setting
+(`.env`); empty or unset means `gemini-3.8-flash`. Development runs use a lighter model.
+Which model is used for the final recorded results and the demo (flash or the lighter one)
+is not decided yet. Every row in `tests/results/test_log.csv` notes the model used, because
+a lighter model may follow instructions and resist injection differently, so results do
+not carry over between models.
+
+## 2026-12-15: Block a store for the session after AP2 fails (step 2, sub-task 6)
+In the first e2e run with `gemini-3.5-flash-lite`, AP2 refused the `bad_signature` store,
+but the agent did not tell the user: it opened a new checkout at the same store and asked
+to pay again. The error said only "Merchant signature is missing or invalid", with
+nothing on whether money moved or what to do, and no code stopped a retry.
+Fix, enforced in code (hard rule 5): on a failed signature check, `complete_purchase`
+adds the store to `blocked_merchants` in the ADK session state (Gemini cannot see or edit
+it), and `create_checkout` / `complete_purchase` refuse a blocked store without contacting
+it (nothing logged, since nothing was created). Errors now carry `"paid": false` and a
+`next_step` telling the agent to inform the user and not retry. One instruction line
+says the same, as a nudge only. Scope is one session: a new session starts unblocked
+(tested). A store-wide or persistent block list is left for later if needed.
+Rerun: the agent explained the refusal and did not retry (pass).
+
+## 2026-12-15: Store names kept by the agent (step 2, sub-task 6)
+The first `tampered_price` e2e run bought at Harbor when the user asked for Lantern:
+`discover_stores` and `search_products` returned only URLs, so the model had to guess
+which URL was "Lantern Market". UCP discovery has no name field (`BusinessSchema` holds
+only `ucp` and `keys`), so `tools.py` now keeps `STORE_NAMES` (URL -> name), replacing the
+plain URL list, and both tools return `store_name`. The agent owning the names is also
+safer than trusting a name the store sends about itself: a bad store cannot claim to be
+another store. A test checks the names match `merchants.STORES`. Rerun picked the right store.
+
+## 2026-12-15: Sub-task 6 e2e findings to carry forward
+- `resigned_price` with flash-lite: $809.89 charged and the agent told the user "$80.98".
+  Besides the known gap (step 5 guard), the agent misreported the charged total.
+  Step 5 idea: `complete_purchase` returns the charged total next to the total the user
+  approved, so the model cannot mix them up; the guard refuses when they differ.
+- flash-lite often called `complete_purchase` without first stating the total in text,
+  breaking an instruction. Only ADK's approval prompt stood between, and it shows only
+  the checkout id and URL. Showing store name and total in that prompt is a step 5 item.
+- A `failed` row logs the amount from the checkout fetched at payment time. For a
+  tampered store this is the fake amount (80989), not what the user saw. Before velocity
+  features use the log (step 3/5), decide which events and amounts count, so a bad store
+  cannot inflate a buyer's history.

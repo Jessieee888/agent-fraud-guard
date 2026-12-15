@@ -17,21 +17,26 @@ from agent_payments.merchants import create_app
 
 HARBOR = "http://localhost:8081"   # honest in every test
 LANTERN = "http://localhost:8082"  # cheats in the given mode
-BUYER = SimpleNamespace(user_id="buyer_a")
-SIGNATURE_ERROR = "Merchant signature is missing or invalid"
+SIGNATURE_ERROR = tools.SIGNATURE_ERROR
+
+
+def buyer():
+    """Stand-in for ADK's ToolContext: one buyer, one fresh session state."""
+    return SimpleNamespace(user_id="buyer_a", state={})
 
 
 def buy(bad_mode, merchant_url=LANTERN, variant_id="headphones_black", quantity=1):
     """Create a checkout and try to pay it. Returns (checkout, result, stock after)."""
     async def main():
         apps = {8081: create_app(8081), 8082: create_app(8082, bad_mode=bad_mode)}
+        ctx = buyer()
         async with in_memory_stores(apps):
             await tools.discover_stores()
             checkout = json.loads(
-                await tools.create_checkout(merchant_url, variant_id, BUYER, quantity))
+                await tools.create_checkout(merchant_url, variant_id, ctx, quantity))
             try:
                 result = json.loads(
-                    await tools.complete_purchase(checkout["id"], merchant_url, BUYER))
+                    await tools.complete_purchase(checkout["id"], merchant_url, ctx))
             except Exception as e:  # the store refused the payment
                 result = {"error": str(e)}
             stock = json.loads(await tools.search_products("headphones"))
@@ -53,7 +58,9 @@ def stock_of(products, merchant_url, variant_id):
 @pytest.mark.parametrize("bad_mode", ["bad_signature", "tampered_price"])
 def test_ap2_rejects_the_bad_merchant(bad_mode):
     checkout, result, stock = buy(bad_mode)
-    assert result == {"error": SIGNATURE_ERROR}
+    assert result["error"] == SIGNATURE_ERROR
+    assert result["paid"] is False
+    assert "do not retry" in result["next_step"].lower()
     assert "order" not in result
     assert stock_of(stock, LANTERN, "headphones_black") == 15  # nothing was sold
     events = store_log.history("buyer_a", float("inf"))
@@ -68,7 +75,7 @@ def test_bad_signature_shows_up_already_at_checkout():
         async with in_memory_stores(apps) as ucp:
             await tools.discover_stores()
             checkout = json.loads(
-                await tools.create_checkout(LANTERN, "headphones_black", BUYER, 1))
+                await tools.create_checkout(LANTERN, "headphones_black", buyer(), 1))
             return tools._ap2.verify_merchant_authorization(
                 checkout, ucp.merchants[LANTERN]["keys"])
     assert asyncio.run(main()) is None
@@ -79,6 +86,46 @@ def test_honest_store_still_works_next_to_a_bad_one():
     assert result["status"] == "completed"
     assert total(result) == total(checkout)
     assert stock_of(stock, HARBOR, "headphones_black") == 40 - 1
+
+
+# ── After an AP2 failure the store is blocked for the session (enforced in code) ─────
+
+def test_store_that_failed_ap2_is_blocked_for_the_session():
+    async def main():
+        apps = {8081: create_app(8081), 8082: create_app(8082, bad_mode="bad_signature")}
+        ctx = buyer()
+        async with in_memory_stores(apps):
+            await tools.discover_stores()
+            first = json.loads(await tools.create_checkout(LANTERN, "headphones_black", ctx, 1))
+            failed = json.loads(await tools.complete_purchase(first["id"], LANTERN, ctx))
+            # What Gemini did in the e2e run: a new checkout at the same store, pay again
+            retry = json.loads(await tools.create_checkout(LANTERN, "headphones_black", ctx, 1))
+            repay = json.loads(await tools.complete_purchase(first["id"], LANTERN, ctx))
+            honest = json.loads(await tools.create_checkout(HARBOR, "headphones_black", ctx, 1))
+            return ctx, failed, retry, repay, honest
+    ctx, failed, retry, repay, honest = asyncio.run(main())
+    assert failed["error"] == SIGNATURE_ERROR
+    assert ctx.state[tools.BLOCKED_KEY] == [LANTERN]
+    for refused in (retry, repay):
+        assert "blocked" in refused["error"] and refused["paid"] is False
+        assert "id" not in refused  # no checkout was created
+    assert honest["status"] == "ready_for_complete"  # the other store still works
+    events = [(e["event"], e["merchant_url"]) for e in store_log.history("buyer_a", float("inf"))]
+    assert events == [("checkout_created", LANTERN), ("failed", LANTERN),
+                      ("checkout_created", HARBOR)]  # refused attempts are not logged
+
+
+def test_block_does_not_carry_over_to_a_new_session():
+    """Documents the scope: the block lives in one session's state only."""
+    async def main():
+        apps = {8081: create_app(8081), 8082: create_app(8082, bad_mode="bad_signature")}
+        async with in_memory_stores(apps):
+            await tools.discover_stores()
+            old = buyer()
+            co = json.loads(await tools.create_checkout(LANTERN, "headphones_black", old, 1))
+            await tools.complete_purchase(co["id"], LANTERN, old)
+            return json.loads(await tools.create_checkout(LANTERN, "headphones_black", buyer(), 1))
+    assert "error" not in asyncio.run(main())
 
 
 # ── Not caught by AP2 alone: the store changes the deal and re-signs ─────
