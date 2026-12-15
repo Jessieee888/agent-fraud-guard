@@ -58,7 +58,8 @@ Behavior changes from the codelab, and why:
 - No shipping address or delivery, to keep scope small (listed as a limitation).
 Observed, not changed: replaying the same signed mandates after a purchase is rejected
 (`mandate_scope_mismatch`, because completion re-signs the checkout), so stock is reduced
-once. Checkout expiry (`expires_at`) is not enforced at completion; revisit in step 7.
+once. **Corrected 2026-12-15, see "Checkout can be paid only once" below: fresh mandates
+were not rejected.** Checkout expiry (`expires_at`) is not enforced at completion; revisit in step 7.
 Cinema names remain inside the codelab files we do not edit (`ucp_client.py`:
 `cineagent.example` profile URL; `ap2_handler.py`: key id `cineagent-user-key`).
 They are identifiers only and are not shown to users.
@@ -82,3 +83,32 @@ Agent renamed `shopagent` with shopping instructions; model and `require_confirm
 End-to-end run with Gemini: black headphones, cheaper store chosen (8082, $74.99), total
 $80.98 stated before buying, approved, order completed. Unlike the codelab smoke test,
 the agent asked before calling `complete_purchase`.
+
+## 2026-12-15: Checkout can be paid only once (bug fix in `merchants.py`)
+Found by a sub-task 4 test: calling `complete_purchase` again on an already completed
+checkout created a **second order** (double charge, stock reduced twice). Old mandates were
+rejected, but `complete_purchase` signs fresh mandates each time, and those match the
+re-signed checkout, so all four mandate checks passed. The codelab store has the same gap.
+Fix: `complete_checkout` returns `already_completed` if the session status is `completed`,
+before any mandate check. Tests in `test_merchants.py` and `test_tools.py` now expect it.
+
+## 2026-12-15: Purchase log (step 2, sub-task 4)
+`store_log.py` appends JSON lines to `logs/purchases.jsonl` (git-ignored); tests use a
+temporary file through `PURCHASE_LOG_PATH` (set for every test in `tests/conftest.py`).
+- Agent side, written from `tools.py`, because the fraud check runs on the agent side.
+- `buyer_id` = ADK session user (`tool_context.user_id`). ADK hides `tool_context` from
+  the tool description, so Gemini or a prompt injection cannot choose the buyer
+  (tested). It plays the role of the IEEE-CIS card ID.
+- Time from the module clock, UTC, stored as ISO text and epoch seconds (same unit as
+  `TransactionDT`, so the training velocity function can be reused in step 5).
+- Events: `checkout_created` (after the store returns a checkout), then `completed` or
+  `failed` (with the error in `detail`; the error is still raised or returned as before).
+  A checkout the store refuses to create is not logged. Which events count toward
+  velocity is decided in step 5 to match the training definition.
+- `amount` = checkout total in cents, tax included (what is charged, like `TransactionAmt`).
+- `history(buyer, before_ts)` returns events strictly before `before_ts` (no leakage).
+  A malformed line raises instead of being skipped, so history is never silently shortened.
+- No card or credential data is logged.
+- Not yet confirmed with Gemini: the end-to-end run hit the AI Studio free-tier limit
+  (`RESOURCE_EXHAUSTED`) on the first request. Tool-level tests pass; rerun the Gemini
+  check when the quota resets.

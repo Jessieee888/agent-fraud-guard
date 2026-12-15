@@ -183,8 +183,8 @@ def test_full_purchase_with_ap2_mandates_reduces_stock_once():
     assert done["order"]["items"] == [
         {"product": "Running Sneakers (US 9)", "variant_id": "sneakers_us9", "quantity": 2}]
 
-    # Replaying the same mandates is rejected, so stock is reduced only once
-    assert replay_error and "mandate_scope_mismatch" in replay_error
+    # Replaying the same mandates is rejected (checkout already paid), so stock is reduced once
+    assert replay_error and "already_completed" in replay_error
     us9 = next(v for v in stock["products"][0]["variants"] if v["id"] == "sneakers_us9")
     assert us9["metadata"]["stock"] == 20 - 2
 

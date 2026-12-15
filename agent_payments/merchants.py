@@ -361,6 +361,11 @@ def create_app(port):
             session = sessions.get(sid)
             if not session:
                 return _err(rid, "Not found")
+            # A checkout can be paid once. Without this, freshly signed mandates
+            # for an already completed checkout pass every check below and
+            # create a second order (double charge, stock reduced twice).
+            if session["status"] == "completed":
+                return _err(rid, "already_completed")
             co = args.get("checkout", {})
             checkout_mandate = co.get("ap2", {}).get("checkout_mandate")
             instruments = co.get("payment", {}).get("instruments", [])

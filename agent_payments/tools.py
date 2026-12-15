@@ -6,6 +6,9 @@ description, so the docstrings below are part of the agent's behavior.
 
 import json
 
+from google.adk.tools import ToolContext
+
+from . import store_log
 from .ucp_client import UCPClient
 from .ap2_handler import AP2Handler
 
@@ -18,6 +21,27 @@ _ucp = UCPClient(platform_keys=[_ap2.public_key])
 def _error(e: Exception) -> str:
     """Turn a store or lookup error into a JSON message the agent can read."""
     return json.dumps({"error": str(e)})
+
+
+def _log(event: str, tool_context: ToolContext, merchant_url: str,
+         checkout: dict, detail: str | None = None) -> None:
+    """Record a checkout event for the session's buyer (see store_log.py).
+
+    The buyer comes from the ADK session, never from a parameter Gemini fills.
+    One variant per checkout, so the first line item describes the purchase.
+    """
+    line = checkout["line_items"][0]
+    store_log.record(
+        event,
+        buyer_id=tool_context.user_id,
+        merchant_url=merchant_url,
+        checkout_id=checkout["id"],
+        variant_id=line["item"]["id"],
+        product=line["item"]["title"],
+        quantity=line["quantity"],
+        amount=next(t["amount"] for t in checkout["totals"] if t["type"] == "total"),
+        detail=detail,
+    )
 
 
 async def discover_stores() -> str:
@@ -102,7 +126,7 @@ async def get_product_detail(product_id: str, merchant_url: str) -> str:
 
 
 async def create_checkout(
-    merchant_url: str, variant_id: str, quantity: int = 1
+    merchant_url: str, variant_id: str, tool_context: ToolContext, quantity: int = 1
 ) -> str:
     """Create a checkout for one product variant at one store.
 
@@ -125,11 +149,14 @@ async def create_checkout(
             }
         })
     except Exception as e:
-        return _error(e)
+        return _error(e)  # no checkout was created, so nothing is logged
+    _log("checkout_created", tool_context, merchant_url, result)
     return json.dumps(result, indent=2)
 
 
-async def complete_purchase(checkout_id: str, merchant_url: str) -> str:
+async def complete_purchase(
+    checkout_id: str, merchant_url: str, tool_context: ToolContext
+) -> str:
     """Complete purchase with AP2 payment authorization."""
     merchant = _ucp.merchants[merchant_url]
 
@@ -139,7 +166,9 @@ async def complete_purchase(checkout_id: str, merchant_url: str) -> str:
     )
     checkout_jwt = _ap2.verify_merchant_authorization(checkout, merchant["keys"])
     if not checkout_jwt:
-        return json.dumps({"error": "Merchant signature is missing or invalid"})
+        error = "Merchant signature is missing or invalid"
+        _log("failed", tool_context, merchant_url, checkout, detail=error)
+        return json.dumps({"error": error})
 
     # 2. Create and sign the CheckoutMandate and PaymentMandate
     # In production, this step asks the user to approve on a trusted device
@@ -149,22 +178,28 @@ async def complete_purchase(checkout_id: str, merchant_url: str) -> str:
     )
 
     # 3. Send both mandates to the merchant to complete the purchase
-    result = await _ucp.mcp_call(merchant_url, "complete_checkout", {
-        "id": checkout_id,
-        "checkout": {
-            "payment": {
-                "instruments": [{
-                    "id": "instr_1",
-                    "handler_id": merchant["payment_handlers"][0],
-                    "type": "card",
-                    "selected": True,
-                    "credential": {
-                        "type": "ap2_payment_mandate",
-                        "token": payment_mandate,
-                    },
-                }],
+    try:
+        result = await _ucp.mcp_call(merchant_url, "complete_checkout", {
+            "id": checkout_id,
+            "checkout": {
+                "payment": {
+                    "instruments": [{
+                        "id": "instr_1",
+                        "handler_id": merchant["payment_handlers"][0],
+                        "type": "card",
+                        "selected": True,
+                        "credential": {
+                            "type": "ap2_payment_mandate",
+                            "token": payment_mandate,
+                        },
+                    }],
+                },
+                "ap2": {"checkout_mandate": checkout_mandate},
             },
-            "ap2": {"checkout_mandate": checkout_mandate},
-        },
-    })
+        })
+    except Exception as e:
+        # Log the failure, then raise it as before: nothing is hidden
+        _log("failed", tool_context, merchant_url, checkout, detail=str(e))
+        raise
+    _log("completed", tool_context, merchant_url, result)
     return json.dumps(result, indent=2)
