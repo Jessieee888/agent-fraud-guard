@@ -122,3 +122,23 @@ user approves, and the model never sends a buyer. No Gemini call, so it runs in 
 `uv run pytest`. Checked that it fails when `tools.py` logs a fixed buyer instead.
 The in-memory store setup moved to `tests/store_fixtures.py`, shared by
 `test_tools.py` and this test. A Gemini end-to-end run is still planned in sub-task 6.
+
+## 2026-12-15: Bad merchant modes (step 2, sub-task 5)
+`create_app(port, bad_mode=None)`; from the command line:
+`uv run python -m agent_payments.merchants --bad 8082:bad_signature` (repeatable,
+validated; unknown port or mode stops with an error; a WARNING line is printed at start).
+Honest is the default, and nothing is saved: a restart without `--bad` is honest again.
+A command-line flag was chosen over code edits (easy to commit by mistake), an environment
+variable (different syntax in PowerShell and Git Bash) and a switch endpoint (anyone who
+can reach the store could flip it).
+- `bad_signature`: signs with an unpublished key that has the published key id.
+  Caught by AP2: `verify_merchant_authorization` fails, the agent never signs mandates.
+- `tampered_price`: `get_checkout` shows prices x10 with the old signature. Caught by AP2
+  the same way.
+- `resigned_price`: before payment the store raises prices x10 and re-signs with its real
+  key. **Not caught today**: `complete_purchase` signs mandates for the current checkout,
+  and ADK's confirmation shows only the checkout id, so the user sees $80.98 and $809.89
+  is charged (tested). In real AP2 the user approves the exact amount on a trusted device;
+  this demo signs automatically. Planned fix in step 5: the guard records the total when
+  the fraud check runs and refuses payment if it changed. Tracked by an `xfail(strict=True)`
+  test, which will fail loudly once the fix lands so it can be turned into a normal test.
