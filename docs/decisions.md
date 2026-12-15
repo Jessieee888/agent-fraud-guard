@@ -64,3 +64,21 @@ Cinema names remain inside the codelab files we do not edit (`ucp_client.py`:
 They are identifiers only and are not shown to users.
 `pyproject.toml` gets `[tool.pytest.ini_options] pythonpath = ["."]` so tests can import
 `agent_payments`.
+
+## 2026-12-15: Agent tools and instructions for shopping (step 2, sub-task 3)
+Tools renamed: `discover_stores`, `search_products`, `get_product_detail`,
+`create_checkout(merchant_url, variant_id, quantity)`. `complete_purchase` is unchanged.
+Agent renamed `shopagent` with shopping instructions; model and `require_confirmation` unchanged.
+- Stores are identified by URL only: `ucp_client.py` (not edited) names a merchant after
+  its URL. The store name appears in the final order (`order.label`).
+- Search results show description and variants **per store**, because step 7 inserts
+  attack texts into one store's descriptions; the agent must see them like a real agent would.
+- One variant per checkout, so one checkout = one transaction for the fraud model.
+- `get_product_detail` and `create_checkout` return `{"error": ...}` instead of raising,
+  so the agent can explain a store error. `complete_purchase` still raises (unchanged;
+  step 5 adds fail-closed handling there).
+- New instruction rules ("buy only the exact variant and quantity asked", "state the total
+  before buying") are helpful behavior only, not security (rule 5: enforcement is in code).
+End-to-end run with Gemini: black headphones, cheaper store chosen (8082, $74.99), total
+$80.98 stated before buying, approved, order completed. Unlike the codelab smoke test,
+the agent asked before calling `complete_purchase`.

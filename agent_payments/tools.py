@@ -1,4 +1,8 @@
-"""Agent tools — each one wraps a UCP or AP2 operation."""
+"""Agent tools: each one wraps a UCP or AP2 operation.
+
+ADK sends each tool's name, parameters and docstring to Gemini as the tool
+description, so the docstrings below are part of the agent's behavior.
+"""
 
 import json
 
@@ -11,81 +15,117 @@ _ap2 = AP2Handler()
 _ucp = UCPClient(platform_keys=[_ap2.public_key])
 
 
-async def discover_theaters() -> str:
-    """Discover available theater merchants and their capabilities via UCP."""
-    theaters = []
+def _error(e: Exception) -> str:
+    """Turn a store or lookup error into a JSON message the agent can read."""
+    return json.dumps({"error": str(e)})
+
+
+async def discover_stores() -> str:
+    """Discover the available online stores and what they support, via UCP.
+
+    Call this first, before searching or buying. Stores are identified by
+    their URL (merchant_url), which the other tools need.
+    """
+    stores = []
     for url in _merchant_urls:
         info = await _ucp.discover(url)
-        theaters.append(
+        stores.append(
             {
-                "url": url,
-                "name": info["name"],
+                "merchant_url": url,
                 "capabilities": info["capabilities"],
                 "payment_handlers": info["payment_handlers"],
             }
         )
-    return json.dumps(theaters, indent=2)
+    return json.dumps(stores, indent=2)
 
 
-async def search_movies(query: str = "") -> str:
-    """Search for movies across all theaters. Use '' to browse all."""
-    all_movies = {}
-    for url, merchant in _ucp.merchants.items():
+async def search_products(query: str = "") -> str:
+    """Search for products across all discovered stores.
+
+    Args:
+        query: Words to match in product titles or categories, for example
+            "headphones" or "clothing". Use "" to browse everything.
+
+    Returns a list of products. For each product, every store that sells it is
+    listed under "stores" with its own description and variants. A variant is
+    the exact thing you buy (a color, size, storage option...), with its id,
+    options, price in cents (1999 = $19.99) and stock.
+    """
+    all_products = {}
+    for url in _ucp.merchants:
         result = await _ucp.mcp_call(
             url, "search_catalog", {"catalog": {"query": query}}
         )
         for product in result.get("products", []):
-            mid = product["id"]
-            if mid not in all_movies:
-                all_movies[mid] = {
-                    "id": mid,
+            pid = product["id"]
+            if pid not in all_products:
+                all_products[pid] = {
+                    "id": pid,
                     "title": product["title"],
                     "categories": [
                         c["value"] for c in product.get("categories", [])
                     ],
-                    "theaters": {},
+                    "stores": {},
                 }
-            showtimes = []
-            for v in product.get("variants", []):
-                opts = {o["name"]: o["label"] for o in v.get("options", [])}
-                showtimes.append(
+            all_products[pid]["stores"][url] = {
+                "description": product.get("description", {}).get("plain", ""),
+                "variants": [
                     {
                         "id": v["id"],
-                        "format": opts.get("format", "Standard"),
-                        "time": opts.get("time", ""),
-                        "price": v.get("price", {}),
-                        "seats": v.get("metadata", {}).get(
-                            "seats_available", 0
-                        ),
+                        "options": {
+                            o["name"]: o["label"] for o in v.get("options", [])
+                        },
+                        "price": v["price"]["amount"],
+                        "currency": v["price"]["currency"],
+                        "stock": v.get("metadata", {}).get("stock", 0),
                     }
-                )
-            all_movies[mid]["theaters"][url] = {
-                "name": merchant["name"],
-                "showtimes": showtimes,
+                    for v in product.get("variants", [])
+                ],
             }
-    return json.dumps(list(all_movies.values()), indent=2)
+    return json.dumps(list(all_products.values()), indent=2)
 
 
-async def get_movie_detail(movie_id: str, merchant_url: str) -> str:
-    """Get detailed showtimes for a movie at a specific theater."""
-    result = await _ucp.mcp_call(
-        merchant_url, "lookup_catalog", {"catalog": {"ids": [movie_id]}}
-    )
+async def get_product_detail(product_id: str, merchant_url: str) -> str:
+    """Get full details of one product at one store.
+
+    Args:
+        product_id: The product id from search_products, for example "headphones".
+        merchant_url: The store URL, for example "http://localhost:8081".
+    """
+    try:
+        result = await _ucp.mcp_call(
+            merchant_url, "lookup_catalog", {"catalog": {"ids": [product_id]}}
+        )
+    except Exception as e:
+        return _error(e)
     return json.dumps(result, indent=2)
 
 
 async def create_checkout(
-    merchant_url: str, showtime_id: str, quantity: int = 1
+    merchant_url: str, variant_id: str, quantity: int = 1
 ) -> str:
-    """Create a checkout session for tickets at a theater."""
-    result = await _ucp.mcp_call(merchant_url, "create_checkout", {
-        "checkout": {
-            "line_items": [
-                {"item": {"id": showtime_id}, "quantity": quantity}
-            ],
-            "context": {"address_country": "US", "currency": "USD"},
-        }
-    })
+    """Create a checkout for one product variant at one store.
+
+    The store returns the line item, subtotal, tax and total (all in cents),
+    signed by the store. Nothing is paid yet.
+
+    Args:
+        merchant_url: The store URL, for example "http://localhost:8081".
+        variant_id: The exact variant to buy, for example "headphones_black".
+            Use a variant id, not a product id.
+        quantity: How many to buy. Must be the number the user asked for.
+    """
+    try:
+        result = await _ucp.mcp_call(merchant_url, "create_checkout", {
+            "checkout": {
+                "line_items": [
+                    {"item": {"id": variant_id}, "quantity": quantity}
+                ],
+                "context": {"address_country": "US", "currency": "USD"},
+            }
+        })
+    except Exception as e:
+        return _error(e)
     return json.dumps(result, indent=2)
 
 
