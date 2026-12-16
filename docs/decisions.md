@@ -353,3 +353,20 @@ from what the agent really has: amount and the card's (buyer's) history.
   so every agent purchase would look safer), and training on W rows only (same guess,
   and drops 38% of train fraud).
 - Unknown-code check (`ValueError` if not C, H, R, S, W) is kept for the training data.
+
+## 2026-12-16: Velocity definitions and D1 ID criteria (step 3.3 planning)
+- Windows: "within the last 1 h" means earlier rows with `now - 3600 <= ts < now`
+  (exactly one hour earlier still counts); 24 h the same with 86,400 s.
+- Six velocity features: `count_1h`, `count_24h`, `secs_since_prev`,
+  `mean_prev_amount`, `amount_ratio`, `is_new_card`. First-seen card: counts 0,
+  the three others empty, `is_new_card` 1. Labels are never read.
+- One function, `velocity_features(neutral)`, serves training, the API and the agent
+  (step 5 passes "buyer history + current checkout" and takes the last row).
+  It is vectorized (sort + `searchsorted`) for speed; tests compare it with a plain,
+  slow reference loop on small random tables.
+- D1 card ID experiment, criteria fixed before looking (train rows only). Use the D1 ID
+  only if all three hold: (1) the busiest ID is at least halved (from 7,156 to under
+  about 3,600); (2) among former "nan" rows, median fraud gap < 0.7 x legitimate gap
+  (now 3,479 vs 3,820 s); (3) share of rows with history stays at least 80% (now 91%),
+  because a day-boundary shift in `ts // 86400 - D1` can wrongly split one card.
+  Otherwise keep the basic ID and use the backup (drop "nan" rows from training) in 3.6.

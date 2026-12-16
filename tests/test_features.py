@@ -13,6 +13,7 @@ from training.features import (
     CARD_COLUMNS,
     FEATURE_COLUMNS,
     basic_features,
+    build_features,
     ieee_to_neutral,
 )
 
@@ -78,8 +79,13 @@ def test_log_amount():
     assert np.isclose(feats["log_amount"].iloc[1], np.log(100))
 
 
-def test_basic_features_columns_match_feature_list():
+def test_basic_features_columns():
     feats = basic_features(ieee_to_neutral(make_raw([{}])))
+    assert list(feats.columns) == ["amount", "log_amount"]
+
+
+def test_build_features_columns_match_feature_list():
+    feats = build_features(ieee_to_neutral(make_raw([{}])))
     assert list(feats.columns) == FEATURE_COLUMNS
 
 
