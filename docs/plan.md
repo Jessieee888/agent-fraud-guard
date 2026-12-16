@@ -38,7 +38,7 @@ Step 3 metrics, all on validation: (1) PR-AUC as average precision; (2) recall a
 
 - **A1. Load only needed columns** from `train_transaction.csv`. Drop `TransactionID` as a feature.
 - **A2. Features available at checkout:** `TransactionAmt` (raw and log) and card history (counts in 1 h and 24 h, seconds since previous, mean of earlier amounts, amount ratio, new-card flag). Everything else (V, C, D, M, email, device) is excluded. Hour and day are not features (unknown start time; only time gaps are used, see decisions.md); `ProductCD` is not a feature either (letters undocumented, so the agent could only guess a code, and the code alone moves the score about 5x). The ablation reports hour, day and ProductCD once, for information only.
-- **A3. Card identifier** from `card1`, `card2`, `card3`, `card5`, `addr1`. Approximate by design. In 3.3, try adding the card's start day (`TransactionDT // 86400 - D1`) to split merged cards; D1 is used only for the ID, never as a feature. Keep it only if it clearly shrinks the busiest IDs and restores the gap signal in former "nan" rows (see decisions.md).
+- **A3. Card identifier** from `card1`, `card2`, `card3`, `card5`, `addr1`. Approximate by design. In 3.3, adding the card's start day (`TransactionDT // 86400 - D1`) was tried and rejected: it over-split cards (history share 91% to 59%) and did not restore the gap signal in "nan" rows (see decisions.md). The basic ID is kept; the backup (train without "nan" rows) is tested in 3.6.
 - **A4. Velocity without leakage:** sort by `TransactionDT`, use only rows strictly before each row.
 - **A5. Time split:** 70/15/15 by `TransactionDT`. Test set is used once.
 - **A6. Baseline:** logistic regression (scaled, balanced class weights). Record validation PR-AUC.

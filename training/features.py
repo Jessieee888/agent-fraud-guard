@@ -6,6 +6,7 @@ IEEE_COLUMNS = [
     "ProductCD", "card1", "card2", "card3", "card5", "addr1",
 ]
 CARD_COLUMNS = ["card1", "card2", "card3", "card5", "addr1"]
+ID_MODES = ["basic", "d1"]
 VALID_PRODUCT_CODES = ["C", "H", "R", "S", "W"]
 WINDOWS = {"count_1h": 3600, "count_24h": 86400}
 VELOCITY_COLUMNS = [
@@ -22,15 +23,35 @@ BANNED = [
 ]
 
 
-def load_ieee(path):
+def load_ieee(path, with_d1=False):
     """Load only the IEEE-CIS columns we use from train_transaction.csv.
 
     Takes the path to the CSV and returns a DataFrame with IEEE_COLUMNS.
+    with_d1=True also loads D1, needed only for id_mode="d1" in ieee_to_neutral.
     """
-    return pd.read_csv(path, usecols=IEEE_COLUMNS)
+    columns = IEEE_COLUMNS + (["D1"] if with_d1 else [])
+    return pd.read_csv(path, usecols=columns)
 
 
-def ieee_to_neutral(df):
+def start_day_text(df):
+    """Start day of each card as text, for the "d1" card ID.
+
+    start day = day of the transaction (TransactionDT // 86400) - D1.
+    D1 is thought to be "days since the card was first used" (community guess,
+    not documented), so all rows of one real card should share a start day.
+    Missing D1 gives "nan". Whole numbers are written without ".0".
+    """
+    d1 = df["D1"].to_numpy(dtype="float64")
+    known = ~np.isnan(d1)
+    if not np.all(d1[known] == np.floor(d1[known])):
+        raise ValueError("D1 must be whole days")
+    start = df["TransactionDT"].to_numpy(dtype="int64") // 86400 - d1
+    text = np.full(len(df), "nan", dtype=object)
+    text[known] = start[known].astype("int64").astype(str)
+    return pd.Series(text, index=df.index)
+
+
+def ieee_to_neutral(df, id_mode="basic"):
     """Turn raw IEEE-CIS rows into the neutral format used by all feature code.
 
     Returns a new DataFrame with card_id, ts, amount (dollars), product_cd,
@@ -41,11 +62,23 @@ def ieee_to_neutral(df):
     clean_id is True when no card column is missing (used only for evaluation,
     never as a feature).
 
+    id_mode="basic" (default): card_id as above.
+    id_mode="d1": card_id + "_" + start day (see start_day_text). Needs the D1
+    column (load_ieee(path, with_d1=True)). D1 goes only into the ID, never into
+    the features (it is in BANNED). clean_id still looks only at CARD_COLUMNS.
+
     ts is TransactionDT unchanged: seconds from an unknown start. Only gaps between
     ts values are used, so no conversion to real time is needed (or possible).
     """
+    if id_mode not in ID_MODES:
+        raise ValueError(f"unknown id_mode {id_mode!r}, expected one of {ID_MODES}")
+    if id_mode == "d1" and "D1" not in df.columns:
+        raise ValueError('id_mode="d1" needs the D1 column: load_ieee(path, with_d1=True)')
+
     card_str = df[CARD_COLUMNS].astype(str).fillna("nan")
     card_id = card_str[CARD_COLUMNS[0]].str.cat(card_str[CARD_COLUMNS[1:]], sep="_")
+    if id_mode == "d1":
+        card_id = card_id + "_" + start_day_text(df)
 
     neutral = pd.DataFrame({
         "card_id": card_id,

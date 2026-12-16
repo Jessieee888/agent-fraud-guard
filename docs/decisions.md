@@ -370,3 +370,25 @@ from what the agent really has: amount and the card's (buyer's) history.
   (now 3,479 vs 3,820 s); (3) share of rows with history stays at least 80% (now 91%),
   because a day-boundary shift in `ts // 86400 - D1` can wrongly split one card.
   Otherwise keep the basic ID and use the backup (drop "nan" rows from training) in 3.6.
+
+## 2026-12-16: D1 card ID rejected (step 3.3 result)
+- Ran the experiment above on train rows. D1 is missing in 0.07% of train rows.
+  Result: the D1 ID passes 1 of 3 fixed criteria, so it is **not adopted**.
+
+  | Criterion | Basic ID | D1 ID | Pass? |
+  |---|---|---|---|
+  | 1. Busiest ID (rows) | 7,156 | 317 | yes |
+  | 2. "nan" rows: median gap fraud / legitimate | 0.91 | 0.98 | no |
+  | 3. Share of rows with history | 91.0% | 59.3% | no |
+
+- Why it fails: D1 over-splits. Unique IDs go from 37,034 to 168,103. Of the basic IDs
+  that D1 splits, 25.2% of neighbouring start days are exactly 1 day apart, which suggests
+  the day-boundary shift is cutting one real card in two.
+- Information only, not a criterion: on clean IDs, the `count_1h` fraud rate rises more
+  steeply with the D1 ID (2.1% at 0 up to 9.4% at 5+, vs 2.2% to 4.9% with basic).
+  This is noted honestly. The rule was fixed before the experiment, so we do not change
+  it after seeing results. A ±1-day tolerant D1 ID was not tried.
+- Decision: keep the basic ID (`id_mode="basic"`, the default). Test the backup (train
+  without "nan" rows) in 3.6. The `id_mode="d1"` option and its tests stay in
+  `training/features.py` so the experiment can be rerun. The agent is not affected,
+  because its `buyer_id` is exact.
