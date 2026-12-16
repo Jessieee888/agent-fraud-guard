@@ -203,3 +203,124 @@ Step 2 acceptance ("flow completes, AP2 signature check works, no cinema leftove
 the flow completes with Gemini, AP2 rejects `bad_signature` and `tampered_price` in e2e
 runs, and no leftovers outside the two codelab files. `uv run pytest`: 49 passed,
 1 xfailed (the `resigned_price` gap, for step 5). Step 2 marked done.
+
+## 2026-12-16: Time features: gaps only, no hour or day (step 3 planning)
+`TransactionDT` is seconds since an unknown start (date, time and timezone not given).
+Hour of day and day of week computed from it would mean something different from the
+agent's real UTC clock (train/serve skew), so they are not features of the served model.
+Only features built from time gaps are used: seconds since the card's previous
+transaction, and counts in the last 1 h and 24 h. These compare one timestamp with
+another, so they mean the same in IEEE-CIS and in the agent's log (epoch seconds).
+The agent still logs the real date and time (`store_log.py`) for the log, dashboard and
+audit; the model just does not take it as input. The ablation (A8) trains one extra
+model with hour and day, only to report how much signal is given up.
+
+## 2026-12-16: Card history rules (step 3 planning)
+- History means rows of the same card strictly earlier in `TransactionDT`. Rows in the
+  same second are not history for each other (order unknown). `store_log.history`
+  already works this way.
+- Mean of earlier amounts uses all earlier rows of the card, not a window (a card used
+  once a month would almost never have history in a 24 h window).
+- First transaction of a card: seconds since previous, earlier mean and amount ratio are
+  empty; counts are 0; new-card flag is 1. LightGBM handles empty values; logistic
+  regression gets fixed fill values.
+- Known issue: the data starts at day 1, so early on almost every card looks new.
+  Sub-task 3.1 measures this on train rows. If the early period is distorted, it may be
+  dropped from training only (after the 70/15/15 split, still used as history), so
+  validation and test never change. Decided after 3.1.
+
+## 2026-12-16: PR-AUC baseline is the fraud rate of the evaluated split (step 3.1)
+A random model's average precision equals the fraud rate of the rows it is scored on.
+Exploration (01_explore, train rows only) showed the weekly fraud rate drifting from
+about 1.9% to 5.1%, so validation and test will not sit exactly at 0.035. Results are
+reported as "X vs the fraud rate of that split": validation's rate in step 3, test's
+rate only in step 9 (computing a base rate is a label count, not pattern-peeking).
+
+## 2026-12-16: Open for 3.3: merged card IDs and missing values (step 3.1 finding)
+From 01_explore (train rows only):
+- The approximate card ID merges cards: the busiest ID has 7,156 transactions (about 60
+  per day). 7 of the 20 busiest IDs contain "nan"; the other 13 are complete, so 5
+  columns are sometimes not enough to tell cards apart.
+- 13.3% of train rows have a missing card value (mostly `addr1`, 11.5%). Those rows have
+  about 4× the fraud rate (10.2% vs 2.5%).
+- Missingness is not a feature: the agent has no card or address data, and its card ID
+  (the buyer ID) is never missing.
+- Risk (confound): merged "nan" IDs have both inflated velocity counts and high fraud, so
+  the model could learn "high count = fraud" from an ID artifact rather than real bulk
+  buying, and that would not carry over to the agent.
+- Gap check (step 15): for IDs without "nan", fraud comes sooner (median gap about 4.6 h
+  vs 12.4 h); for IDs with "nan", gaps are short for both (about 1 h) with almost no
+  difference. So velocity is a real signal in clean IDs and meaningless in merged ones.
+- Decision (fix): goal is that velocity in training means what it means in the agent,
+  one card's behavior.
+  1. In 3.3, try a more precise card ID: add the card's start day,
+     `TransactionDT // 86400 - D1` (D1 is likely days since the card was first used;
+     Vesta never confirmed it). D1 is used only to build the ID, never as a feature;
+     the agent does not need it because its buyer ID is already exact. Plan A2's
+     exclusion of D columns is about features, so this is a recorded exception.
+     Keep the new ID only if, on train rows, the busiest ID shrinks clearly and former
+     "nan" rows show a fraud vs legitimate gap difference like clean IDs.
+  2. Always (3.5 onward): report validation PR-AUC on all rows and on clean-ID rows
+     only (no "nan" in the card columns). The clean-ID number is closest to the agent.
+  3. Backup if the D1 ID does not help: drop "nan" rows from training only (costs
+     13% of rows and about 38% of train fraud).
+  Rejected: treating "nan" history as unknown (the model would learn "unknown = risky",
+  the missingness signal again, and confuse it with new cards); building the ID without
+  `addr1` (makes the ID coarser and merges more cards, not fewer).
+- Pandas 3 note: `astype(str)` keeps NaN as missing, so the ID needs `fillna("nan")`.
+  `features.py` and the API must build it the same way.
+
+## 2026-12-16: Early period: test both, decide on validation (point 2d, step 3.1 finding)
+From 01_explore (train rows only): first-seen cards are 46.5% of transactions on day 1,
+about 19% by day 10, and level off around day 30 at about 5% (then drift to about 3-4%).
+So in the first ~30 days the new-card flag and velocity mostly reflect history missing
+from the data, not real behavior. This overlaps with weeks 0-3, where the fraud rate was
+also low. A one-day spike of first-seen cards around day 90 (about 21%) is unexplained.
+Days 0-29 are about 32% of train rows (the cost of version B below).
+Decision: in 3.6, train LightGBM twice, (A) on all train rows and (B) only on train rows
+from day 30 (earlier rows still used as history), and keep the version with the better
+validation PR-AUC; if about equal, keep A (simpler). This is a training choice made on
+validation (rule 6); validation and test rows are the same in both versions.
+
+## 2026-12-16: Random Forest added as a comparison for Model A (step 3 planning)
+Added to the plan (A7b, about 45 min, after the first LightGBM). It is a comparison row
+only and is not deployed. Why: Logistic vs LightGBM alone cannot tell whether a gain comes
+from boosting or simply from trees. Random Forest is the same kind of model without
+boosting. It needs little tuning and may come close here, because IEEE-CIS labels are
+noisy (chargeback-based) and boosting tends to chase wrong labels. Evaluated on
+validation only. LightGBM is not forced.
+Choice rule, fixed before seeing any results (so the pick cannot follow the numbers):
+- RF is used only if it beats LightGBM in every fold and seed (A8) by more than
+  LightGBM's own fold-to-fold spread. Spread = highest minus lowest LightGBM PR-AUC
+  across all folds and seeds (for example 0.40 to 0.44 gives a spread of 0.04).
+- A draw, or a win within that spread, keeps LightGBM, for practical reasons: smaller
+  file, LightGBM's own text format instead of pickle, faster scoring, and it fits
+  Render's 512 MB RAM more easily.
+- If RF is chosen: save it with joblib (pickle risk recorded; the file only ever comes
+  from our own training), check its size against Render before deploying (shallower
+  trees if too large, provided the validation score stays about the same), and report
+  the result in the README as a finding.
+Tuning tool: Optuna (TPE sampler, fixed seed, 40 trials, early stopping and selection on
+validation only). Chosen over sklearn random search because it learns from earlier trials,
+can stop bad trials early, and shows which settings matter most. It goes in the
+`training` dependency group only: it does not affect scores and is not deployed to
+Render, so rule 9 (training and API versions match) is not involved. Installed when
+sub-task 3.7 starts, not before.
+Model file format: LightGBM's own text format (`model_a.txt`), replacing the empty
+`model_a.joblib` placeholder at sub-task 3.10. Why: loading it only reads numbers, while
+loading a pickle runs code stored in the file (a tampered file could run anything on
+Render); it is readable in git diffs and more stable across versions. Saved with
+`feature_list.json` (feature order), `metrics.json` (validation metrics and library
+versions) and 5 sample inputs with expected scores for the parity test.
+Report metrics for step 3 (validation only): PR-AUC (average precision, vs 0.035),
+recall at precision 0.5, and a score band table (top 1%, 1 to 3.5%, 3.5 to 10%, the
+rest) instead of a single "precision at top 1%". Why the bands (Jesslyn's point): the
+top band shows whether auto-decline would be safe (its precision, not its rank, decides
+that), and the middle bands show whether less obvious fraud still sits where a human
+review would help. Bands are descriptive only; tier thresholds are set from cost in step 6.
+Feature tests use small hand-made tables in `tests/` (a few rows with known answers,
+no fraud labels) to check the velocity code, plus the truncation test on a slice of
+the real data. These tables are never used for training, so hard rule 3 (no synthetic
+training data) is not broken. Tests: new card, truncation, time order, banned columns.
+Not added: a Keras network for Model A. On tabular data it usually does not beat
+boosting, and TensorFlow is heavy. Open decision 4 in `plan.md` stays open.

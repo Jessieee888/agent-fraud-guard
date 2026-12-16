@@ -1,6 +1,6 @@
 # Plan: fraud risk checks for agent commerce
 
-Last updated: 2026-12-14. Companion to `CLAUDE.md`.
+Last updated: 2026-12-16. Companion to `CLAUDE.md`.
 
 ## 1. Features and how each is tested
 
@@ -32,18 +32,21 @@ Decision combination (A and B):
 
 ## 2. Model A in detail
 
-PR-AUC means **average precision** (not a trapezoid area). Random baseline is about 0.035. Always report "X vs 0.035".
+PR-AUC means **average precision** (not a trapezoid area). The random baseline equals the fraud rate of the rows being evaluated: about 0.035 overall, but the weekly rate drifts (about 2% to 5% in train), so always report "X vs the fraud rate of that split" (validation rate in step 3, test rate in step 9), not a fixed 0.035.
+
+Step 3 metrics, all on validation: (1) PR-AUC as average precision; (2) recall at precision 0.5 (the largest recall whose precision is still at least 0.5); (3) a score band table: top 1%, 1 to 3.5%, 3.5 to 10%, the rest, with rows, fraud, precision and share of all fraud per band. Bands only describe the model; the real tier thresholds come from cost in step 6. Report PR-AUC on all validation rows and on clean-ID rows only (no missing card value), since clean IDs are closest to the agent's exact buyer ID.
 
 - **A1. Load only needed columns** from `train_transaction.csv`. Drop `TransactionID` as a feature.
-- **A2. Features available at checkout:** `TransactionAmt` (raw and log), `ProductCD`, approximate hour and day from `TransactionDT`, and card history (counts in 1 h and 24 h, seconds since previous, mean of earlier amounts, amount ratio, new-card flag). Everything else (V, C, D, M, email, device) is excluded.
-- **A3. Card identifier** from `card1`, `card2`, `card3`, `card5`, `addr1`. Approximate by design.
+- **A2. Features available at checkout:** `TransactionAmt` (raw and log), `ProductCD`, and card history (counts in 1 h and 24 h, seconds since previous, mean of earlier amounts, amount ratio, new-card flag). Everything else (V, C, D, M, email, device) is excluded. Hour and day are not features (unknown start time; only time gaps are used, see decisions.md); the ablation reports them once for information.
+- **A3. Card identifier** from `card1`, `card2`, `card3`, `card5`, `addr1`. Approximate by design. In 3.3, try adding the card's start day (`TransactionDT // 86400 - D1`) to split merged cards; D1 is used only for the ID, never as a feature. Keep it only if it clearly shrinks the busiest IDs and restores the gap signal in former "nan" rows (see decisions.md).
 - **A4. Velocity without leakage:** sort by `TransactionDT`, use only rows strictly before each row.
 - **A5. Time split:** 70/15/15 by `TransactionDT`. Test set is used once.
 - **A6. Baseline:** logistic regression (scaled, balanced class weights). Record validation PR-AUC.
-- **A7. Boosting:** LightGBM or XGBoost, early stopping on validation PR-AUC, light tuning (30 to 50 trials), try with and without class weight.
+- **A7. Boosting:** LightGBM or XGBoost, early stopping on validation PR-AUC, light tuning with Optuna (TPE sampler, fixed seed, 40 trials, validation only; added to the `training` group only, never to Render), try with and without class weight, and with all train days vs only from day 30 (earlier rows kept as history; see decisions.md).
+- **A7b. Random Forest comparison (not deployed):** sklearn `RandomForestClassifier`, mostly default settings, `class_weight="balanced_subsample"`, same features and split, validation only. It shows whether LightGBM's gain comes from boosting or just from using trees. It may come close because the labels are noisy (chargeback-based). Choice rule, fixed before results: use RF only if it beats LightGBM in every fold and seed (A8) by more than LightGBM's fold-to-fold spread (spread = highest minus lowest LightGBM validation PR-AUC across all folds and seeds). A draw or a win within that spread keeps LightGBM (smaller file, safe text format, faster, fits Render's 512 MB). If RF is chosen: save with joblib (risk recorded, file only from our own training), check file size against Render before deploying (shallower trees if too large, with near-equal validation score), and report the finding in the README.
 - **A8. Check it is real:** `TimeSeriesSplit` with 3 to 5 folds, 3 seeds, ablation by feature group, optional all-columns ceiling model.
 - **A9. Calibration (optional) and SHAP reasons** (reasons are built in build step 8).
-- **A10. Save artifacts:** model, ordered feature list, versions, metrics, 5 sample inputs with expected scores. Do not refit on train+validation after choosing thresholds.
+- **A10. Save artifacts:** model (LightGBM text format `model_a.txt`, not pickle; joblib only if the RF rule picks RF), ordered feature list, versions, metrics, 5 sample inputs with expected scores. Do not refit on train+validation after choosing thresholds.
 
 Leakage tests: (1) first-seen card has empty or zero history, (2) truncation test (features for rows up to time t are identical when computed using only rows up to t), (3) time order train < validation < test, (4) banned columns absent.
 
@@ -56,7 +59,7 @@ Warnings: PR-AUC above about 0.9 means check for leakage first. Boosting barely 
 | Day | Hours | Tasks |
 |---|---|---|
 | 1 | 1 to 7 | Setup and data (1); explore (2 to 3); basic features and card ID (4 to 5); velocity features (6 to 7) |
-| 2 | 1 to 7 | Leakage tests (1); split and start evaluation function (2); finish evaluation and logistic baseline (3 to 4); first boosted model (5 to 6); start tuning (7) |
+| 2 | 1 to 7 | Leakage tests (1); split and start evaluation function (2); finish evaluation and logistic baseline (3 to 4); first boosted model and Random Forest comparison (5 to 6); start tuning (7) |
 | 3 | 1 to 7 | Review tuning (1); `TimeSeriesSplit` and seeds (2 to 3); ablation and comparison table (4 to 5); SHAP reasons and optional calibration (6 to 7) |
 | 4 | 1 to 5 | Save artifacts (1); README section (2); buffer or ceiling model (3 to 5) |
 
@@ -68,7 +71,7 @@ In the build order, SHAP reasons move to step 8 and the README section to step 1
 
 **Step 2. E-commerce store and buyer log (about 8 h):** catalog of 10 to 20 products with variants; rewrite `merchants.py` keeping the UCP/AP2 response format; update `tools.py` and `agent.py`; `store_log.py` records each checkout; switchable "bad merchant" mode; run end to end and confirm the bad merchant is rejected; search for leftover cinema terms.
 
-**Step 3. Model A (about 19 h):** explore (2); basic features and card ID (2); velocity and leakage tests (3); split and evaluation function (1.5); baseline (1.5); first boosted model (2); tuning (2); folds and seeds (2); ablation (2); save artifacts (1).
+**Step 3. Model A (about 20 h):** explore (2); basic features and card ID (2); velocity and leakage tests (3); split and evaluation function (1.5); baseline (1.5); first boosted model (2); Random Forest comparison (0.75); tuning (2); folds and seeds (2); ablation (2); save artifacts (1).
 
 **Step 4. API on Render (about 5.5 h):** request and response format; `scoring.py`; `main.py` with `/health`, `/predict`, API key header, input validation; local parity test on 5 samples; pinned `requirements.txt`; push to GitHub and create the Render service with the API key as an environment variable; deploy and check parity; time the wake-up.
 
