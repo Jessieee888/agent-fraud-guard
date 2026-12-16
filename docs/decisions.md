@@ -324,3 +324,32 @@ the real data. These tables are never used for training, so hard rule 3 (no synt
 training data) is not broken. Tests: new card, truncation, time order, banned columns.
 Not added: a Keras network for Model A. On tabular data it usually does not beat
 boosting, and TensorFlow is heavy. Open decision 4 in `plan.md` stays open.
+
+## 2026-12-16: Neutral data format for features (step 3.2 planning)
+`training/features.py` computes every feature from one neutral table with four columns:
+`card_id`, `ts` (seconds), `amount` (dollars) and `product_cd`. Small adapters turn each
+source into it: `ieee_to_neutral` (IEEE-CIS: joined card columns, `TransactionDT`,
+`TransactionAmt`, `ProductCD`) and, in step 5, an agent adapter (`buyer_id`, epoch
+seconds, `amount` in cents divided by 100, product mapping). Why: training, the API and
+the agent then share one feature code path (score parity), and the cents vs dollars
+conversion happens in one place. Dollars, not cents: the model learns from IEEE-CIS
+dollars, explanations read naturally ("$685"), and some IEEE-CIS amounts have fractions
+of a cent. Which purchase-log events count as history stays in the agent adapter
+(step 5), so log changes do not touch training code. `card_id` rather than `buyer_id`,
+because in IEEE-CIS it is an approximate card.
+
+## 2026-12-16: ProductCD is not a feature of the served model (step 3.2 planning)
+Same reasoning as hour and day. ProductCD is strong in IEEE-CIS (C 11.2% fraud vs W 2.1%),
+but Vesta never said what the letters mean, so the agent could only guess a code for
+each product, and the guess alone would move the score about 5x. The score must come
+from what the agent really has: amount and the card's (buyer's) history.
+- Served model features: amount, log amount and velocity (counts in 1 h and 24 h,
+  seconds since previous, mean of earlier amounts, amount ratio, new-card flag).
+- `product_cd` stays in the neutral format for the ablation only, which reports once how
+  much signal is given up (with vs without ProductCD), next to hour and day.
+- The agent adapter needs no ProductCD mapping, which closes the step 5 open item from
+  01_explore (finding 2). Expect lower IEEE-CIS PR-AUC than with ProductCD; report it.
+- Rejected: always sending `W` from the agent (a guess, and W is the least risky code,
+  so every agent purchase would look safer), and training on W rows only (same guess,
+  and drops 38% of train fraud).
+- Unknown-code check (`ValueError` if not C, H, R, S, W) is kept for the training data.

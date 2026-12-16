@@ -70,12 +70,12 @@ Two dependency sets, kept separate: `pyproject.toml` (agent side, with groups `d
 
 ## 6. Models (summary)
 
-- **Data:** IEEE-CIS `train_transaction.csv` (about 590k rows, about 3.5% fraud, label `isFraud`). `TransactionDT` is an offset in seconds, not a real timestamp, so hour of day is approximate.
-- **Features:** only what exists at checkout: amount (raw and log), product type, approximate time, and per-card velocity from past rows (counts in 1 h and 24 h, seconds since previous, mean of earlier amounts, amount ratio, new-card flag). Card identity is an approximation built from `card1`, `card2`, `card3`, `card5`, `addr1`.
+- **Data:** IEEE-CIS `train_transaction.csv` (about 590k rows, about 3.5% fraud, label `isFraud`). `TransactionDT` is an offset in seconds from an unknown start, not a real timestamp, so hour of day and day of week are unknown.
+- **Features:** only what exists at checkout: amount (raw and log) and per-card velocity from past rows (counts in 1 h and 24 h, seconds since previous, mean of earlier amounts, amount ratio, new-card flag). No hour, day or product type (`ProductCD`) features: their meaning is unknown, so the agent could only guess them. Only time gaps and amounts, which mean the same in IEEE-CIS and in the agent. Card identity is an approximation built from `card1`, `card2`, `card3`, `card5`, `addr1` (a more precise ID using `D1` is tried in step 3.3; `D1` is used only for the ID, never as a feature).
 - **Split:** sort by `TransactionDT`, 70% train, 15% validation, 15% test.
-- **Model A (supervised):** logistic regression baseline, then LightGBM or XGBoost.
+- **Model A (supervised):** logistic regression baseline, then LightGBM (tuned with Optuna on validation), with Random Forest as a comparison only.
 - **Model B (unsupervised):** Isolation Forest on unlabeled rows, optional Keras autoencoder. Labels are used only for evaluation.
-- **Metric:** PR-AUC computed as **average precision** (random baseline about 0.035), plus recall at fixed precision, precision at top K, confusion matrix and a cost metric.
+- **Metric:** PR-AUC computed as **average precision** (random baseline = the fraud rate of the evaluated split, about 0.035 overall but it drifts), plus recall at precision 0.5, a score band table, confusion matrix and a cost metric. Also report PR-AUC on clean-ID rows (closest to the agent).
 - **Thresholds:** picked on validation by minimizing cost (assumption: missed fraud costs 1, wrongly blocked real buyer costs 0.1).
 - **Agent rollout:** Model A first. Model B is added later, only if evaluation shows it helps.
 - **Explanations:** SHAP top contributing features for A, turned into readable sentences. Model B reasons are coarser (features furthest from normal). Gemini may rephrase reasons but must use **only** the reasons it is given.
