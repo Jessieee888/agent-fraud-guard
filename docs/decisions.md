@@ -392,3 +392,15 @@ from what the agent really has: amount and the card's (buyer's) history.
   without "nan" rows) in 3.6. The `id_mode="d1"` option and its tests stay in
   `training/features.py` so the experiment can be rerun. The agent is not affected,
   because its `buyer_id` is exact.
+
+## 2026-12-16: Split and evaluation details (step 3.4)
+- `time_split` returns row positions, not new tables, so one split applies to
+  features, labels and `clean_id` alike.
+- If a cut falls inside one second, it moves later so that second stays in the
+  earlier part ("train strictly before validation" stays exactly true). On IEEE-CIS
+  neither cut falls inside a second: 413,378 / 88,581 / 88,581 rows.
+- Features are built on all rows first, then split. A validation row's history may
+  include train rows: they really happened earlier, and labels are never used for
+  history, so this is not leakage. It matches the agent, which sees all past purchases.
+- `evaluate` bands: rows sorted by score (stable), cut by row position, so rows with
+  equal scores on a band edge may fall on either side. Cost and thresholds stay in step 6.
