@@ -404,3 +404,33 @@ from what the agent really has: amount and the card's (buyer's) history.
   history, so this is not leakage. It matches the agent, which sees all past purchases.
 - `evaluate` bands: rows sorted by score (stable), cut by row position, so rows with
   equal scores on a band edge may fall on either side. Cost and thresholds stay in step 6.
+
+## 2026-12-17: Logistic regression baseline setup (step 3.5, fixed before results)
+- Pipeline in `training/models.py`: empty values (first-seen cards) filled with the
+  train median (`is_new_card` already marks them), log1p on `count_1h`, `count_24h`,
+  `secs_since_prev`, `mean_prev_amount`, `amount_ratio`, then `StandardScaler`, then
+  `LogisticRegression(class_weight="balanced", max_iter=1000)`. `amount` stays raw
+  next to `log_amount`.
+- Why log: a linear model adds features up in straight lines; `secs_since_prev`
+  reaches about 15 million seconds, so without the log a few huge values dominate.
+  The choice is fixed now, not picked by comparing scores, to give the baseline a
+  fair chance without tuning it.
+- Scores rank risk; with balanced weights they are not calibrated probabilities.
+- `fit_model` and `score` refuse any table whose columns are not exactly
+  `FEATURE_COLUMNS` in order (guards against a banned or misordered column).
+
+## 2026-12-17: Logistic baseline result and LightGBM target (step 3.5)
+- Baseline (fit on train, scored on validation): PR-AUC 0.0640 vs random 0.0343
+  (1.9x); clean-ID 0.0347 vs 0.0239 (about 1.45x); recall at precision 0.5 is 0;
+  train PR-AUC 0.0627 (no overfitting). Bands: top 1% has 10.4% precision (3.0% of
+  fraud); the top 10% holds 22.7% of all fraud. A real but weak signal.
+- Target for LightGBM, fixed before any boosting result is seen:
+  1. Beat logistic regression in every fold and seed (checked in 3.8).
+  2. Mean validation PR-AUC at least 0.10. This is a judgment call, not a formula:
+     about 3x random (3 x 0.034) and about 1.5x logistic (1.5 x 0.064), rounded.
+     It is a pass line ("worth the extra complexity"), not a sign of good absolute
+     performance: with only checkout-time features (no device, email, V/C/D columns)
+     the ceiling is low by design.
+  3. Clean-ID PR-AUC is reported next to it, with no target.
+- If LightGBM misses the target, the result is reported as it is. Features are not
+  added to pass it.
