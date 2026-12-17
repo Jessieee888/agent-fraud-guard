@@ -12,8 +12,12 @@ import pytest
 from training.features import BANNED, FEATURE_COLUMNS
 from training.models import (
     LOG_COLUMNS,
+    MAX_TREES,
+    fit_lightgbm,
     fit_model,
     logistic_coefficients,
+    make_forest,
+    make_lightgbm,
     make_logistic,
     score,
 )
@@ -101,3 +105,80 @@ def test_learns_an_obvious_pattern():
     X["count_1h"] = np.where(y == 1, 4, 0)
     coef = logistic_coefficients(fit_model(make_logistic(), X, y))
     assert coef["count_1h"] > 0
+
+
+# --- step 3.6: LightGBM and Random Forest ---
+
+def fit_small_lightgbm(seed=0, class_weight=None):
+    X, y = make_table(n=400, seed=seed)
+    X_val, y_val = make_table(n=200, seed=seed + 100)
+    return fit_lightgbm(make_lightgbm(class_weight), X, y, X_val, y_val), X, X_val
+
+
+def test_lightgbm_handles_empty_values_and_scores_between_0_and_1():
+    model, _, X_val = fit_small_lightgbm()
+    assert X_val.isna().any().any()
+    s = score(model, X_val)
+    assert s.shape == (len(X_val),)
+    assert np.all((s >= 0) & (s <= 1))
+    assert not np.isnan(s).any()
+
+
+def test_lightgbm_deterministic():
+    a, _, X_val = fit_small_lightgbm()
+    b, _, _ = fit_small_lightgbm()
+    np.testing.assert_array_equal(score(a, X_val), score(b, X_val))
+
+
+def test_lightgbm_early_stopping_stops():
+    # random labels: nothing to learn, so it must stop long before MAX_TREES
+    model, _, _ = fit_small_lightgbm()
+    assert model.best_iteration_ < MAX_TREES
+    assert model.booster_.current_iteration() < MAX_TREES
+
+
+def test_lightgbm_class_weight_options():
+    model, _, X_val = fit_small_lightgbm(class_weight="balanced")
+    assert model.class_weight == "balanced"
+    with pytest.raises(ValueError, match="class_weight"):
+        make_lightgbm(class_weight="heavy")
+
+
+def test_lightgbm_wrong_columns_refused():
+    X, y = make_table()
+    with pytest.raises(ValueError, match="expected columns"):
+        fit_lightgbm(make_lightgbm(), X.assign(isFraud=0), y, X, y)
+    with pytest.raises(ValueError, match="expected columns"):
+        fit_lightgbm(make_lightgbm(), X, y, X.drop(columns="amount"), y)
+    model, _, X_val = fit_small_lightgbm()
+    with pytest.raises(ValueError, match="expected columns"):
+        score(model, X_val[FEATURE_COLUMNS[::-1]])
+
+
+def test_lightgbm_uses_exactly_feature_columns():
+    model, _, _ = fit_small_lightgbm()
+    assert list(model.feature_name_) == FEATURE_COLUMNS
+
+
+def test_lightgbm_learns_an_obvious_pattern():
+    X, y = make_table(n=1000, seed=4)
+    X["count_1h"] = np.where(y == 1, 4, 0)
+    X_val, y_val = make_table(n=500, seed=5)
+    X_val["count_1h"] = np.where(y_val == 1, 4, 0)
+    model = fit_lightgbm(make_lightgbm(), X, y, X_val, y_val)
+    s = score(model, X_val)
+    assert s[y_val == 1].min() > s[y_val == 0].max()
+
+
+def test_forest_handles_empty_values_and_is_deterministic():
+    X, y = make_table()
+    a = score(fit_model(make_forest(), X, y), X)
+    b = score(fit_model(make_forest(), X, y), X)
+    assert np.all((a >= 0) & (a <= 1))
+    np.testing.assert_array_equal(a, b)
+
+
+def test_forest_wrong_columns_refused():
+    X, y = make_table()
+    with pytest.raises(ValueError, match="expected columns"):
+        fit_model(make_forest(), X.assign(isFraud=0), y)

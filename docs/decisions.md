@@ -434,3 +434,56 @@ from what the agent really has: amount and the card's (buyer's) history.
   3. Clean-ID PR-AUC is reported next to it, with no target.
 - If LightGBM misses the target, the result is reported as it is. Features are not
   added to pass it.
+
+## 2026-12-17: First LightGBM run setup (step 3.6, fixed before results)
+- 8 LightGBM runs with default settings and one seed (0): every combination of
+  class weight (none / balanced), training days (all / from day 30) and "nan"-ID
+  rows (keep / drop from training). Only the training rows change; every run is
+  judged on the same full validation set. Rows before day 30 still serve as
+  history, because features were built on all rows first.
+- Early stopping on validation PR-AUC (stop after 100 trees with no gain). So
+  validation also picks the tree count, and its score is slightly optimistic. The
+  folds in 3.8 and the single test run in step 9 give the honest numbers.
+- Choice rule: take the run with the best validation PR-AUC; any run within 0.005
+  of it counts as a tie, and among ties the simplest wins (no weight, all days,
+  keep all rows). 0.005 is a judgment call (about 5% of the 0.10 target); 3.8
+  measures the real wobble across folds and seeds.
+- One seed in 3.6, so settings are the only thing that changes between runs.
+  Several seeds come in 3.8, to check that the chosen setting is not luck.
+- Random Forest: one run in 3.6 for a first look; the RF choice rule (A7b) is
+  applied in 3.8, where folds and seeds exist.
+
+## 2026-12-18: First LightGBM and RF results (step 3.6)
+- 8 LightGBM runs (default settings, seed 0, validation). Best: no class weight,
+  all days, keep "nan" rows: PR-AUC 0.133 (random 0.034, logistic 0.064),
+  clean-ID 0.080 (random 0.024, logistic 0.035), recall at precision 0.5 = 0.036,
+  34 trees. It is also the simplest run, so the 0.005 tie rule was not needed.
+  Balanced weight (0.130) and from day 30 (0.132 with weight, 0.123 without) are
+  ties or worse.
+- Dropping "nan" rows from training lowers all-row PR-AUC to 0.073-0.084, but clean-ID
+  PR-AUC stays the same (0.076-0.082). Reading: the model recognizes merged IDs through
+  their odd history (big counts, short gaps), and "nan" rows have about 10% fraud. The
+  agent's buyer ID is exact, so it never has merged IDs. **Clean-ID PR-AUC is the number
+  closest to the agent**, and the README reports both with this reason. "nan" rows stay
+  in training (dropping them does not help clean IDs beyond the tie margin).
+- Passing 0.10 on one split is not yet the target: it must hold in every fold and seed (3.8).
+- Early stopping kept only 18-155 trees (34 for the best): at the default learning rate
+  (0.1) the model fits noise early. Optuna (3.7) searches the learning rate and tree size.
+- Random Forest (mostly defaults, balanced_subsample, seed 0): PR-AUC 0.076, clean-ID
+  0.051, recall at precision 0.5 = 0.005. Well below LightGBM, so boosting's gain is not
+  just from using trees. Fully grown trees probably fit the noisy chargeback labels. The
+  formal RF rule (A7b) is still applied in 3.8 across folds and seeds.
+
+## 2026-12-18: RF rule compares default vs default (Jesslyn's point)
+- The RF comparison answers "does boosting matter, or would any trees do?". Comparing
+  untuned RF with tuned LightGBM would be unfair to RF, so the A7b rule in 3.8 compares
+  **default LightGBM vs default RF** (same features, split, folds and seeds). The spread
+  in the rule is the spread of default LightGBM.
+- Tuned LightGBM (3.7) is reported separately. The README states that RF was not tuned.
+- If default RF does win under the rule, RF gets the same Optuna budget (40 trials)
+  before the final choice, so the deployed model is never picked from an unfair match.
+- Why not tune RF from the start: each RF fit takes minutes, so tuning would cost 1-2 h
+  for a model 0.057 PR-AUC behind on the first split.
+- Note on RF settings: 100 trees (default). More trees only smooth RF's average and do
+  not overfit; the overfitting risk is depth (`max_depth=None`, `min_samples_leaf=1`
+  let a leaf hold one row), which is left at default in this comparison.

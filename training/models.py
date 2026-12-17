@@ -5,15 +5,20 @@ between 0 and 1 per row (higher = riskier). Each model is fit on train rows only
 it is scored with training.evaluate on validation.
 """
 
+import lightgbm as lgb
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, StandardScaler
 
 from training.features import FEATURE_COLUMNS
+
+MAX_TREES = 5000          # upper limit; early stopping picks the real count
+EARLY_STOP_ROUNDS = 100   # stop after this many trees with no validation gain
 
 # Skewed, never negative: log1p pulls huge values (secs_since_prev reaches
 # about 15 million) into a fair range for a linear model. Fixed before results.
@@ -79,3 +84,56 @@ def logistic_coefficients(model):
     names = model.named_steps["prepare"].get_feature_names_out()
     coef = model.named_steps["model"].coef_[0]
     return pd.Series(coef, index=names).reindex(FEATURE_COLUMNS)
+
+
+def make_lightgbm(class_weight=None, seed=0):
+    """LightGBM with default settings (tuning comes in 3.7), plan A7.
+
+    class_weight: None or "balanced" (fraud rows weigh more).
+    No filling, log or scaling: trees only ask "is it bigger than x?", and
+    LightGBM handles empty values itself. deterministic=True with a fixed seed
+    gives the same model on every run. The metric is average precision
+    (= our PR-AUC), used by early stopping in fit_lightgbm.
+    """
+    if class_weight not in (None, "balanced"):
+        raise ValueError('class_weight must be None or "balanced"')
+    return lgb.LGBMClassifier(
+        n_estimators=MAX_TREES,
+        class_weight=class_weight,
+        metric="average_precision",
+        random_state=seed,
+        deterministic=True,
+        force_row_wise=True,
+        verbose=-1,
+    )
+
+
+def fit_lightgbm(model, X_train, y_train, X_val, y_val):
+    """Fit on train; validation is used only to decide when to stop adding trees.
+
+    After each tree, validation PR-AUC is checked; training stops after
+    EARLY_STOP_ROUNDS trees with no gain and keeps the best tree count
+    (model.best_iteration_). Because validation picks that count, the
+    validation score is slightly optimistic (see docs/decisions.md).
+    """
+    check_columns(X_train)
+    check_columns(X_val)
+    return model.fit(
+        X_train, np.asarray(y_train),
+        eval_X=X_val, eval_y=np.asarray(y_val),
+        callbacks=[lgb.early_stopping(EARLY_STOP_ROUNDS, first_metric_only=True, verbose=False)],
+    )
+
+
+def make_forest(seed=0):
+    """Random Forest comparison (plan A7b): mostly defaults, not deployed.
+
+    class_weight="balanced_subsample" re-weights fraud inside each tree's
+    random sample. Handles empty values itself (scikit-learn 1.4 or later).
+    Fit with fit_model, like the logistic baseline.
+    """
+    return RandomForestClassifier(
+        class_weight="balanced_subsample",
+        random_state=seed,
+        n_jobs=-1,
+    )
