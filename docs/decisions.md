@@ -764,3 +764,8 @@ from what the agent really has: amount and the card's (buyer's) history.
   fair target. No device data (identity table not downloaded).
 - The notebook rerun reproduced every earlier number (split, baseline, 8 runs, RF, tuning,
   quick checks, 3.8) exactly.
+
+## 2026-12-19: Ceiling notebook removed
+- Jesslyn removed `notebooks/03_ceiling.ipynb` (it was for comparison only). Its setup and
+  results stay recorded above (entries of 2026-12-18) and in commit 6856a99, from which the
+  notebook can be restored (`git checkout 6856a99 -- notebooks/03_ceiling.ipynb`).
