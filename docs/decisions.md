@@ -585,3 +585,22 @@ from what the agent really has: amount and the card's (buyer's) history.
   sending the three fields (step 5).
 - Limitations added to CLAUDE.md: demo values are set by us (staged), the AP2 payment
   stays "Demo card", and email domain can penalize privacy-minded buyers.
+
+## 2026-12-18: Card and email features in training code
+- `training/features.py`: neutral columns `card_network`, `card_type`, `email_domain`
+  (from card4, card6, P_emaildomain; raw names are in BANNED). `fit_categories(train rows)`
+  learns the known values (missing → "missing", email domains under 500 in train →
+  "other"); `category_features` applies them; a value never learned from train becomes
+  empty (unknown to the model). `build_features(neutral, categories)` now needs the
+  categories, so they can never be learned from validation or test by accident. The
+  categories are plain text lists, saved as JSON with the model in 3.10.
+- Checked: the new code gives exactly the quick-check result (269 trees, PR-AUC 0.189019,
+  clean-ID 0.102024).
+- Logistic regression stays the 8-numeric-feature baseline from 3.5 (its pipeline drops the
+  category columns), so the 3.5 target ("beat logistic regression") keeps its meaning.
+- Random Forest gets the categories as number codes (unknown → empty), because
+  scikit-learn's forest cannot read text categories. LightGBM reads them natively.
+- Full validation results of the candidate (11 features, tuned settings, 269 trees):
+  PR-AUC 0.189 (5.5x random), clean-ID 0.102, recall at precision 0.5 = 0.061.
+  Bands: top 1% precision 39.3% (11.4% of fraud); 1-3.5% 17.3% (12.6%); 3.5-10% 10.4%
+  (19.7%); rest 2.1% (56.2%). The top 10% now holds 43.8% of all fraud (8 features: 37.8%).

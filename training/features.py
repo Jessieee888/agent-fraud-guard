@@ -4,6 +4,7 @@ import pandas as pd
 IEEE_COLUMNS = [
     "TransactionID", "isFraud", "TransactionDT", "TransactionAmt",
     "ProductCD", "card1", "card2", "card3", "card5", "addr1",
+    "card4", "card6", "P_emaildomain",
 ]
 CARD_COLUMNS = ["card1", "card2", "card3", "card5", "addr1"]
 ID_MODES = ["basic", "d1"]
@@ -13,12 +14,20 @@ VELOCITY_COLUMNS = [
     "count_1h", "count_24h", "secs_since_prev",
     "mean_prev_amount", "amount_ratio", "is_new_card",
 ]
-FEATURE_COLUMNS = ["amount", "log_amount", *VELOCITY_COLUMNS]
+NUMERIC_FEATURES = ["amount", "log_amount", *VELOCITY_COLUMNS]
+# Added 2026-12-18 after a fixed-rule check (docs/decisions.md). Neutral names;
+# IEEE-CIS card4 -> card_network, card6 -> card_type, P_emaildomain -> email_domain.
+CATEGORY_COLUMNS = ["card_network", "card_type", "email_domain"]
+FEATURE_COLUMNS = [*NUMERIC_FEATURES, *CATEGORY_COLUMNS]
+MISSING = "missing"
+OTHER = "other"
+RARE_EMAIL_MIN = 500   # email domains seen fewer times than this in train -> "other"
 BANNED = [
     "TransactionID", "isFraud", "is_fraud",
     "hour", "day", "D1",
     "product_cd", "ProductCD",
     "clean_id", "card_id", "ts",
+    "card4", "card6", "P_emaildomain",   # raw names: only the neutral names are features
     *CARD_COLUMNS,
 ]
 
@@ -55,7 +64,9 @@ def ieee_to_neutral(df, id_mode="basic"):
     """Turn raw IEEE-CIS rows into the neutral format used by all feature code.
 
     Returns a new DataFrame with card_id, ts, amount (dollars), product_cd,
-    clean_id and is_fraud. The input is not changed.
+    card_network, card_type, email_domain, clean_id and is_fraud. The input is
+    not changed. card_network, card_type and email_domain are the raw text
+    (missing stays missing); category_features encodes them.
 
     card_id joins CARD_COLUMNS with "_". Missing values become the text "nan":
     in pandas 3, astype(str) keeps NaN as missing, so fillna("nan") is needed.
@@ -85,6 +96,9 @@ def ieee_to_neutral(df, id_mode="basic"):
         "ts": df["TransactionDT"],
         "amount": df["TransactionAmt"],
         "product_cd": df["ProductCD"],
+        "card_network": df["card4"],
+        "card_type": df["card6"],
+        "email_domain": df["P_emaildomain"],
         "clean_id": df[CARD_COLUMNS].notna().all(axis=1),
         "is_fraud": df["isFraud"],
     })
@@ -181,10 +195,57 @@ def velocity_features(neutral):
     return pd.DataFrame(out, index=neutral.index)[VELOCITY_COLUMNS]
 
 
-def build_features(neutral):
+def _clean_text(values):
+    """Missing -> "missing"; everything else as text."""
+    return values.astype(object).where(values.notna(), MISSING).astype(str)
+
+
+def fit_categories(train_neutral):
+    """Learn the known values of each category column from TRAIN rows only.
+
+    Returns {column: sorted list of values}, plain lists of text so they can be
+    saved as JSON next to the model. Email domains seen fewer than
+    RARE_EMAIL_MIN times in train are grouped as "other". "missing" counts as a
+    value. Never fit this on validation or test rows.
+    """
+    categories = {}
+    for col in CATEGORY_COLUMNS:
+        values = _clean_text(train_neutral[col])
+        if col == "email_domain":
+            counts = values.value_counts()
+            common = counts[counts >= RARE_EMAIL_MIN].index
+            values = values.where(values.isin(common) | (values == MISSING), OTHER)
+        categories[col] = sorted(values.unique().tolist())
+    return categories
+
+
+def category_features(neutral, categories):
+    """Category columns as pandas categories with the train-learned values.
+
+    Missing -> "missing". Email domains not in the learned list -> "other"
+    (rare in train, or never seen). A card network or type never seen in train
+    becomes an empty value, which LightGBM treats as unknown.
+    """
+    if set(categories) != set(CATEGORY_COLUMNS):
+        raise ValueError(f"categories must have exactly {CATEGORY_COLUMNS}")
+    out = {}
+    for col in CATEGORY_COLUMNS:
+        values = _clean_text(neutral[col])
+        known = categories[col]
+        if col == "email_domain":
+            values = values.where(values.isin(known) | (values == MISSING), OTHER)
+        values = values.where(values.isin(known))   # not learned from train -> empty
+        out[col] = pd.Categorical(values, categories=known)
+    return pd.DataFrame(out, index=neutral.index)
+
+
+def build_features(neutral, categories):
     """All model features for the neutral table, columns in FEATURE_COLUMNS order.
 
-    This is the one entry point training, the API and the agent should call.
+    categories comes from fit_categories on train rows (training) or from the
+    saved artifact (API). This is the one entry point training, the API and the
+    agent should call.
     """
-    feats = pd.concat([basic_features(neutral), velocity_features(neutral)], axis=1)
+    feats = pd.concat([basic_features(neutral), velocity_features(neutral),
+                       category_features(neutral, categories)], axis=1)
     return feats[FEATURE_COLUMNS]

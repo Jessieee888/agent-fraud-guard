@@ -11,9 +11,13 @@ import pytest
 from training.features import (
     BANNED,
     CARD_COLUMNS,
+    CATEGORY_COLUMNS,
     FEATURE_COLUMNS,
+    RARE_EMAIL_MIN,
     basic_features,
     build_features,
+    category_features,
+    fit_categories,
     ieee_to_neutral,
 )
 
@@ -26,6 +30,7 @@ def make_raw(rows):
         "TransactionAmt": 50.0, "ProductCD": "W",
         "card1": 1000, "card2": 200.0, "card3": 150.0,
         "card5": 226.0, "addr1": 300.0,
+        "card4": "visa", "card6": "debit", "P_emaildomain": "gmail.com",
     }
     return pd.DataFrame([{**default, **row} for row in rows])
 
@@ -59,12 +64,14 @@ def test_neutral_columns_and_values():
     neutral = ieee_to_neutral(make_raw([{"TransactionDT": 86400, "TransactionAmt": 68.5,
                                          "ProductCD": "C", "isFraud": 1}]))
     assert list(neutral.columns) == ["card_id", "ts", "amount", "product_cd",
+                                     "card_network", "card_type", "email_domain",
                                      "clean_id", "is_fraud"]
     row = neutral.iloc[0]
     assert row["ts"] == 86400          # TransactionDT unchanged (only gaps are used)
     assert row["amount"] == 68.5       # already dollars
     assert row["product_cd"] == "C"
     assert row["is_fraud"] == 1
+    assert (row["card_network"], row["card_type"], row["email_domain"]) == ("visa", "debit", "gmail.com")
 
 
 def test_unknown_product_code_raises():
@@ -85,7 +92,8 @@ def test_basic_features_columns():
 
 
 def test_build_features_columns_match_feature_list():
-    feats = build_features(ieee_to_neutral(make_raw([{}])))
+    neutral = ieee_to_neutral(make_raw([{}]))
+    feats = build_features(neutral, fit_categories(neutral))
     assert list(feats.columns) == FEATURE_COLUMNS
 
 
@@ -170,3 +178,87 @@ def test_unknown_id_mode_raises():
 
 def test_d1_is_banned():
     assert "D1" in BANNED
+
+
+
+# --- card network, card type and email domain (added 2026-12-18) ---
+
+def neutral_with(emails, networks=None, types=None):
+    """Neutral table with the given category values (other columns default)."""
+    n = len(emails)
+    neutral = ieee_to_neutral(make_raw([{}] * n))
+    neutral["email_domain"] = emails
+    neutral["card_network"] = networks if networks is not None else ["visa"] * n
+    neutral["card_type"] = types if types is not None else ["debit"] * n
+    return neutral
+
+
+def test_fit_categories_groups_rare_emails_as_other():
+    emails = ["gmail.com"] * RARE_EMAIL_MIN + ["rare.com"] * (RARE_EMAIL_MIN - 1)
+    cats = fit_categories(neutral_with(emails))
+    assert cats["email_domain"] == ["gmail.com", "other"]
+
+
+def test_fit_categories_keeps_missing_as_a_value():
+    emails = ["gmail.com"] * RARE_EMAIL_MIN + [np.nan] * 3
+    cats = fit_categories(neutral_with(emails, networks=["visa"] * RARE_EMAIL_MIN + [np.nan] * 3))
+    assert "missing" in cats["email_domain"]
+    assert cats["card_network"] == ["missing", "visa"]
+    assert set(cats) == set(CATEGORY_COLUMNS)
+
+
+def test_category_features_use_train_values_only():
+    n = RARE_EMAIL_MIN
+    train = neutral_with(["gmail.com"] * n + ["rare.com"] + [np.nan] * n,
+                         networks=["visa"] * (2 * n + 1))
+    cats = fit_categories(train)
+    assert cats["email_domain"] == ["gmail.com", "missing", "other"]
+    later = neutral_with(["new.com", "gmail.com", np.nan],
+                         networks=["unionpay", "visa", np.nan],
+                         types=["debit", "debit", "debit"])
+    out = category_features(later, cats)
+    # a never-seen email domain joins the rare ones as "other"
+    assert out["email_domain"].tolist() == ["other", "gmail.com", "missing"]
+    # a card network never seen in train becomes empty (unknown to the model)
+    assert pd.isna(out["card_network"].iloc[0])
+    assert out["card_network"].iloc[1] == "visa"
+    # "missing" was not seen in train either, so it is empty too
+    assert pd.isna(out["card_network"].iloc[2])
+    assert list(out["card_network"].cat.categories) == cats["card_network"]
+
+
+def test_category_features_are_pandas_categories():
+    neutral = neutral_with(["gmail.com"] * RARE_EMAIL_MIN)
+    feats = build_features(neutral, fit_categories(neutral))
+    for col in CATEGORY_COLUMNS:
+        assert isinstance(feats[col].dtype, pd.CategoricalDtype)
+
+
+def test_categories_must_have_all_columns():
+    neutral = neutral_with(["gmail.com"])
+    with pytest.raises(ValueError, match="categories must have exactly"):
+        category_features(neutral, {"email_domain": ["gmail.com"]})
+
+
+def test_categories_are_plain_text_lists():
+    # they are saved as JSON next to the model later
+    cats = fit_categories(neutral_with(["gmail.com"] * RARE_EMAIL_MIN))
+    assert all(isinstance(v, list) and all(isinstance(x, str) for x in v) for v in cats.values())
+
+
+def test_raw_category_names_are_banned():
+    assert {"card4", "card6", "P_emaildomain"} <= set(BANNED)
+
+
+def test_category_features_input_not_modified():
+    neutral = neutral_with(["gmail.com", np.nan])
+    before = neutral.copy()
+    category_features(neutral, fit_categories(neutral))
+    pd.testing.assert_frame_equal(neutral, before)
+
+
+
+def test_email_other_is_empty_if_train_had_no_rare_domains():
+    cats = fit_categories(neutral_with(["gmail.com"] * RARE_EMAIL_MIN))
+    out = category_features(neutral_with(["new.com"]), cats)
+    assert pd.isna(out["email_domain"].iloc[0])

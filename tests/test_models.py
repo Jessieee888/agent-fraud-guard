@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from training.features import BANNED, FEATURE_COLUMNS
+from training.features import BANNED, CATEGORY_COLUMNS, FEATURE_COLUMNS, NUMERIC_FEATURES
 from training.models import (
     LOG_COLUMNS,
     MAX_TREES,
@@ -38,6 +38,12 @@ def make_table(n=300, seed=0):
     new = rng.random(n) < 0.1                      # first-seen cards: empty history
     X.loc[new, "is_new_card"] = 1
     X.loc[new, ["secs_since_prev", "mean_prev_amount", "amount_ratio"]] = np.nan
+    X["card_network"] = pd.Categorical(rng.choice(["mastercard", "visa", "missing"], n),
+                                       categories=["mastercard", "missing", "visa"])
+    X["card_type"] = pd.Categorical(rng.choice(["credit", "debit"], n),
+                                    categories=["credit", "debit"])
+    X["email_domain"] = pd.Categorical(rng.choice(["gmail.com", "other", "missing"], n),
+                                       categories=["gmail.com", "missing", "other"])
     y = (rng.random(n) < 0.1).astype(int)
     y[:2] = [0, 1]                                 # both classes always present
     return X[FEATURE_COLUMNS], y
@@ -64,7 +70,7 @@ def test_learns_only_from_fit_rows():
     # wildly different later rows must not change what was learned from train
     X, y = make_table(seed=1)
     later, _ = make_table(seed=2)
-    later = later * 1000
+    later[NUMERIC_FEATURES] = later[NUMERIC_FEATURES] * 1000
     model = fit_model(make_logistic(), X, y)
     before = score(model, X)
     score(model, later)
@@ -94,7 +100,7 @@ def test_uses_exactly_feature_columns():
     X, y = make_table()
     model = fit_model(make_logistic(), X, y)
     coef = logistic_coefficients(model)
-    assert list(coef.index) == FEATURE_COLUMNS
+    assert list(coef.index) == NUMERIC_FEATURES   # the 8-feature baseline
     assert not coef.isna().any()
     assert not set(coef.index) & set(BANNED)
 
@@ -182,3 +188,48 @@ def test_forest_wrong_columns_refused():
     X, y = make_table()
     with pytest.raises(ValueError, match="expected columns"):
         fit_model(make_forest(), X.assign(isFraud=0), y)
+
+
+
+def test_logistic_ignores_category_columns():
+    # the baseline stays the 8 numeric features: changing categories changes nothing
+    X, y = make_table()
+    model = fit_model(make_logistic(), X, y)
+    shuffled = X.copy()
+    for col in CATEGORY_COLUMNS:
+        shuffled[col] = shuffled[col].sample(frac=1, random_state=0).to_numpy()
+    np.testing.assert_array_equal(score(model, X), score(model, shuffled))
+
+
+def test_lightgbm_learns_from_a_category():
+    # fraud only on one email domain: LightGBM must rank those rows highest
+    X, y = make_table(n=1000, seed=6)
+    X_val, y_val = make_table(n=500, seed=7)
+    for table, labels in ((X, y), (X_val, y_val)):
+        table["email_domain"] = pd.Categorical(np.where(labels == 1, "other", "gmail.com"),
+                                               categories=["gmail.com", "missing", "other"])
+    model = fit_lightgbm(make_lightgbm(), X, y, X_val, y_val)
+    s = score(model, X_val)
+    assert s[y_val == 1].min() > s[y_val == 0].max()
+
+
+def test_forest_handles_unknown_category():
+    X, y = make_table()
+    model = fit_model(make_forest(), X, y)
+    later = X.copy()
+    later["card_network"] = pd.Categorical([np.nan] * len(later), categories=["mastercard", "missing", "visa"])
+    s = score(model, later)
+    assert not np.isnan(s).any()
+
+
+
+def test_declared_numeric_columns_accepted_only_when_declared():
+    # earlier 8-feature experiments declare their list; undeclared, it is refused
+    X, y = make_table()
+    X8 = X[NUMERIC_FEATURES]
+    with pytest.raises(ValueError, match="expected columns"):
+        fit_model(make_forest(), X8, y)
+    model = fit_model(make_forest(), X8, y, columns=NUMERIC_FEATURES)
+    assert score(model, X8, columns=NUMERIC_FEATURES).shape == (len(X8),)
+    with pytest.raises(ValueError, match="expected columns"):
+        score(model, X8.assign(isFraud=0), columns=NUMERIC_FEATURES)

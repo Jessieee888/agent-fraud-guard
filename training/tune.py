@@ -39,12 +39,14 @@ def suggest_params(trial):
     return params
 
 
-def tune_lightgbm(X_train, y_train, X_val, y_val, clean_val=None, n_trials=40, seed=0):
+def tune_lightgbm(X_train, y_train, X_val, y_val, clean_val=None, n_trials=40, seed=0,
+                  columns=None):
     """Run the Optuna search and return the study (all trials and the best one).
 
     Each trial stores its full settings ("params"), tree count ("trees") and,
     if clean_val is given, clean-ID PR-AUC ("pr_auc_clean", info only: never
-    used to choose).
+    used to choose). columns: the expected feature list (default FEATURE_COLUMNS),
+    as in training.models.check_columns.
     """
     y_val = np.asarray(y_val)
     clean = None if clean_val is None else np.asarray(clean_val, dtype=bool)
@@ -52,8 +54,8 @@ def tune_lightgbm(X_train, y_train, X_val, y_val, clean_val=None, n_trials=40, s
     def objective(trial):
         params = suggest_params(trial)
         model = fit_lightgbm(make_lightgbm(seed=seed, params=params),
-                             X_train, y_train, X_val, y_val)
-        s = score(model, X_val)
+                             X_train, y_train, X_val, y_val, columns=columns)
+        s = score(model, X_val, columns=columns)
         trial.set_user_attr("params", params)
         trial.set_user_attr("trees", int(model.best_iteration_))
         if clean is not None:

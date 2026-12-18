@@ -15,7 +15,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, StandardScaler
 
-from training.features import FEATURE_COLUMNS
+from training.features import CATEGORY_COLUMNS, FEATURE_COLUMNS, NUMERIC_FEATURES
 
 MAX_TREES = 5000          # upper limit; early stopping picks the real count
 EARLY_STOP_ROUNDS = 100   # stop after this many trees with no validation gain
@@ -24,17 +24,27 @@ EARLY_STOP_ROUNDS = 100   # stop after this many trees with no validation gain
 # about 15 million) into a fair range for a linear model. Fixed before results.
 LOG_COLUMNS = ["count_1h", "count_24h", "secs_since_prev",
                "mean_prev_amount", "amount_ratio"]
-PLAIN_COLUMNS = [c for c in FEATURE_COLUMNS if c not in LOG_COLUMNS]
+PLAIN_COLUMNS = [c for c in NUMERIC_FEATURES if c not in LOG_COLUMNS]
 
 
-def check_columns(X):
-    """Refuse any table whose columns are not exactly FEATURE_COLUMNS, in order."""
-    if list(X.columns) != FEATURE_COLUMNS:
-        raise ValueError(f"expected columns {FEATURE_COLUMNS}, got {list(X.columns)}")
+def check_columns(X, columns=None):
+    """Refuse any table whose columns are not exactly the expected list, in order.
+
+    columns defaults to FEATURE_COLUMNS (Model A). Earlier experiments that used
+    only the 8 numeric features pass NUMERIC_FEATURES explicitly, so the gate
+    still checks an exact, declared list and never just accepts what it is given.
+    """
+    expected = FEATURE_COLUMNS if columns is None else list(columns)
+    if list(X.columns) != expected:
+        raise ValueError(f"expected columns {expected}, got {list(X.columns)}")
 
 
 def make_logistic(seed=0):
     """Logistic regression baseline (plan A6) as one scikit-learn Pipeline.
+
+    Uses the 8 numeric features only: the category columns are dropped inside
+    the pipeline, so it stays the same baseline as in step 3.5 and still takes
+    the full FEATURE_COLUMNS table.
 
     1. Empty values (first-seen cards) -> median of the training rows.
        is_new_card already tells the model those rows had no history.
@@ -53,6 +63,7 @@ def make_logistic(seed=0):
     prepare = ColumnTransformer(
         [("log", log_part, LOG_COLUMNS),
          ("plain", SimpleImputer(strategy="median", keep_empty_features=True), PLAIN_COLUMNS)],
+        remainder="drop",
         verbose_feature_names_out=False,
     )
     return Pipeline([
@@ -63,15 +74,15 @@ def make_logistic(seed=0):
     ]).set_output(transform="pandas")
 
 
-def fit_model(model, X, y):
-    """Fit after checking the columns. Returns the fitted model."""
-    check_columns(X)
+def fit_model(model, X, y, columns=None):
+    """Fit after checking the columns (see check_columns). Returns the fitted model."""
+    check_columns(X, columns)
     return model.fit(X, np.asarray(y))
 
 
-def score(model, X):
+def score(model, X, columns=None):
     """Fraud score between 0 and 1 for each row (higher = riskier)."""
-    check_columns(X)
+    check_columns(X, columns)
     return model.predict_proba(X)[:, 1]
 
 
@@ -83,7 +94,7 @@ def logistic_coefficients(model):
     """
     names = model.named_steps["prepare"].get_feature_names_out()
     coef = model.named_steps["model"].coef_[0]
-    return pd.Series(coef, index=names).reindex(FEATURE_COLUMNS)
+    return pd.Series(coef, index=names).reindex(NUMERIC_FEATURES)
 
 
 # Settings that tuning (training/tune.py) may change. scikit-learn style names:
@@ -123,7 +134,7 @@ def make_lightgbm(class_weight=None, seed=0, params=None):
     )
 
 
-def fit_lightgbm(model, X_train, y_train, X_val, y_val):
+def fit_lightgbm(model, X_train, y_train, X_val, y_val, columns=None):
     """Fit on train; validation is used only to decide when to stop adding trees.
 
     After each tree, validation PR-AUC is checked; training stops after
@@ -131,8 +142,8 @@ def fit_lightgbm(model, X_train, y_train, X_val, y_val):
     (model.best_iteration_). Because validation picks that count, the
     validation score is slightly optimistic (see docs/decisions.md).
     """
-    check_columns(X_train)
-    check_columns(X_val)
+    check_columns(X_train, columns)
+    check_columns(X_val, columns)
     return model.fit(
         X_train, np.asarray(y_train),
         eval_X=X_val, eval_y=np.asarray(y_val),
@@ -145,10 +156,24 @@ def make_forest(seed=0):
 
     class_weight="balanced_subsample" re-weights fraud inside each tree's
     random sample. Handles empty values itself (scikit-learn 1.4 or later).
+    Category columns become their number codes first (an unknown or empty value
+    becomes empty), because RandomForestClassifier cannot read text categories.
     Fit with fit_model, like the logistic baseline.
     """
-    return RandomForestClassifier(
-        class_weight="balanced_subsample",
-        random_state=seed,
-        n_jobs=-1,
-    )
+    return Pipeline([
+        ("codes", FunctionTransformer(category_codes)),
+        ("forest", RandomForestClassifier(
+            class_weight="balanced_subsample",
+            random_state=seed,
+            n_jobs=-1,
+        )),
+    ])
+
+
+def category_codes(X):
+    """Copy of X with each category column replaced by its code (empty -> NaN)."""
+    out = X.copy()
+    for col in [c for c in CATEGORY_COLUMNS if c in out.columns]:
+        codes = out[col].cat.codes.astype("float64")
+        out[col] = codes.where(codes >= 0)
+    return out
