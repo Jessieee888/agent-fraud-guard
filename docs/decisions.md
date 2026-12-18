@@ -604,3 +604,26 @@ from what the agent really has: amount and the card's (buyer's) history.
   PR-AUC 0.189 (5.5x random), clean-ID 0.102, recall at precision 0.5 = 0.061.
   Bands: top 1% precision 39.3% (11.4% of fraud); 1-3.5% 17.3% (12.6%); 3.5-10% 10.4%
   (19.7%); rest 2.1% (56.2%). The top 10% now holds 43.8% of all fraud (8 features: 37.8%).
+
+## 2026-12-18: Quick check of extra velocity aggregates (fixed before running)
+- Asked by Jesslyn after the 11-feature result. Second feature round decided after seeing
+  results, so the rule is fixed first and the outcome is reported either way.
+- Candidates, all computable by the agent from `store_log` (timestamps and amounts only),
+  same history rule as the other velocity features (same card, strictly earlier, window
+  `now - w <= ts < now`): `count_7d`, `sum_amount_1h`, `sum_amount_24h`,
+  `secs_since_prev2` (seconds since the second-to-last purchase; empty with fewer than 2
+  earlier purchases).
+- Tested as one group on top of the 11 features, with the 3.7 tuned settings (no
+  re-tuning), seed 0, early stopping on validation.
+- Rule: adopted only if validation PR-AUC beats 0.1890 by more than 0.005. Clean-ID
+  PR-AUC reported next to it. If adopted, it must still hold in 3.8.
+- Proposed: this is the last feature round before 3.8; afterwards the feature list is
+  frozen (each extra round fits validation a little more).
+- Result (validation, tuned settings, seed 0): 11 features: PR-AUC 0.1890, clean-ID 0.1020,
+  recall at precision 0.5 = 0.061, 269 trees. 11 + extra velocity: PR-AUC 0.1885, clean-ID
+  0.1024, recall at precision 0.5 = 0.057, 219 trees. No gain (-0.0005, far below +0.005),
+  so the extra aggregates are **not adopted**. The existing velocity features (counts in
+  1 h and 24 h, gap, mean, ratio) already carry this information.
+- `extra_velocity_features` and its tests stay in the code so the check can be rerun
+  (like `id_mode="d1"`); they are not in FEATURE_COLUMNS. The shared `_history` helper now
+  serves both velocity functions; all old velocity tests still pass.

@@ -127,6 +127,44 @@ def basic_features(neutral):
     })
 
 
+def _history(neutral, max_window):
+    """Shared sorted-history index used by the velocity functions.
+
+    Every row gets key = card position * span + time; span is larger than the
+    whole time range plus max_window, so keys of different cards never overlap
+    and a window reaching back before a card's first row stays in that card's
+    range. Returns arrays for searchsorted-based counting (see velocity_features).
+    """
+    if neutral["card_id"].isna().any():
+        raise ValueError("card_id must not be missing")
+    ts = neutral["ts"].to_numpy(dtype="float64")
+    if np.isnan(ts).any() or not np.all(ts == np.floor(ts)):
+        raise ValueError("ts must be whole seconds with no missing values")
+    ts = ts.astype("int64")
+    amount = neutral["amount"].to_numpy(dtype="float64")
+
+    card, _ = pd.factorize(neutral["card_id"])
+    card = card.astype("int64")
+
+    t0 = ts.min() if len(ts) else 0
+    span = (ts.max() - t0 if len(ts) else 0) + max_window + 1
+    key = card * span + (ts - t0)
+
+    order = np.argsort(key, kind="stable")
+    sorted_key = key[order]
+    # running total of amounts in sorted order, with a leading 0
+    cum_amount = np.concatenate([[0.0], np.cumsum(amount[order])])
+
+    first_of_card = np.searchsorted(sorted_key, card * span, side="left")
+    before_now = np.searchsorted(sorted_key, key, side="left")
+    return {
+        "ts": ts, "amount": amount, "key": key, "sorted_key": sorted_key,
+        "sorted_ts": ts[order], "cum_amount": cum_amount,
+        "first_of_card": first_of_card, "before_now": before_now,
+        "n_before": before_now - first_of_card,
+    }
+
+
 def velocity_features(neutral):
     """Card-history features from the neutral table (uses card_id, ts, amount).
 
@@ -150,30 +188,10 @@ def velocity_features(neutral):
     card's range. After sorting the keys once, np.searchsorted answers "how
     many rows of this card come before time x" for all rows at once.
     """
-    if neutral["card_id"].isna().any():
-        raise ValueError("card_id must not be missing")
-    ts = neutral["ts"].to_numpy(dtype="float64")
-    if np.isnan(ts).any() or not np.all(ts == np.floor(ts)):
-        raise ValueError("ts must be whole seconds with no missing values")
-    ts = ts.astype("int64")
-    amount = neutral["amount"].to_numpy(dtype="float64")
-
-    card, _ = pd.factorize(neutral["card_id"])
-    card = card.astype("int64")
-
-    t0 = ts.min() if len(ts) else 0
-    span = (ts.max() - t0 if len(ts) else 0) + max(WINDOWS.values()) + 1
-    key = card * span + (ts - t0)
-
-    order = np.argsort(key, kind="stable")
-    sorted_key = key[order]
-    sorted_ts = ts[order]
-    # running total of amounts in sorted order, with a leading 0
-    cum_amount = np.concatenate([[0.0], np.cumsum(amount[order])])
-
-    first_of_card = np.searchsorted(sorted_key, card * span, side="left")
-    before_now = np.searchsorted(sorted_key, key, side="left")
-    n_before = before_now - first_of_card
+    h = _history(neutral, max(WINDOWS.values()))
+    ts, amount, key = h["ts"], h["amount"], h["key"]
+    sorted_key, sorted_ts, cum_amount = h["sorted_key"], h["sorted_ts"], h["cum_amount"]
+    first_of_card, before_now, n_before = h["first_of_card"], h["before_now"], h["n_before"]
 
     out = {}
     for name, window in WINDOWS.items():
@@ -193,6 +211,39 @@ def velocity_features(neutral):
     out["is_new_card"] = (~has_history).astype("int64")
 
     return pd.DataFrame(out, index=neutral.index)[VELOCITY_COLUMNS]
+
+
+# Candidate aggregates for the 2026-12-18 quick check (docs/decisions.md). Not in
+# FEATURE_COLUMNS unless the check adopts them.
+EXTRA_VELOCITY_COLUMNS = ["count_7d", "sum_amount_1h", "sum_amount_24h", "secs_since_prev2"]
+WEEK = 7 * 86400
+
+
+def extra_velocity_features(neutral):
+    """Extra card-history aggregates, same history rule as velocity_features.
+
+    History = same card_id, ts strictly earlier; windows count earlier rows with
+    now - window <= ts < now. count_7d: rows in the last 7 days. sum_amount_1h,
+    sum_amount_24h: money spent in the last hour / 24 hours (0 if none).
+    secs_since_prev2: seconds since the second-to-last earlier row (empty with
+    fewer than 2 earlier rows). Labels are never read; the input is not changed.
+    """
+    h = _history(neutral, WEEK)
+    key, sorted_key, sorted_ts = h["key"], h["sorted_key"], h["sorted_ts"]
+    cum_amount, before_now, n_before = h["cum_amount"], h["before_now"], h["n_before"]
+
+    def window_start(window):
+        return np.searchsorted(sorted_key, key - window, side="left")
+
+    start_7d, start_1h, start_24h = window_start(WEEK), window_start(3600), window_start(86400)
+    prev2_ts = sorted_ts[np.maximum(before_now - 2, 0)]
+    out = {
+        "count_7d": before_now - start_7d,
+        "sum_amount_1h": cum_amount[before_now] - cum_amount[start_1h],
+        "sum_amount_24h": cum_amount[before_now] - cum_amount[start_24h],
+        "secs_since_prev2": np.where(n_before >= 2, h["ts"] - prev2_ts, np.nan),
+    }
+    return pd.DataFrame(out, index=neutral.index)[EXTRA_VELOCITY_COLUMNS]
 
 
 def _clean_text(values):
