@@ -1,0 +1,41 @@
+{
+  "card_network": [
+    "american express",
+    "discover",
+    "mastercard",
+    "missing",
+    "visa"
+  ],
+  "card_type": [
+    "charge card",
+    "credit",
+    "debit",
+    "debit or credit",
+    "missing"
+  ],
+  "email_domain": [
+    "anonymous.com",
+    "aol.com",
+    "att.net",
+    "bellsouth.net",
+    "charter.net",
+    "comcast.net",
+    "cox.net",
+    "gmail.com",
+    "hotmail.com",
+    "icloud.com",
+    "live.com",
+    "live.com.mx",
+    "me.com",
+    "missing",
+    "msn.com",
+    "optonline.net",
+    "other",
+    "outlook.com",
+    "sbcglobal.net",
+    "verizon.net",
+    "yahoo.com",
+    "yahoo.com.mx",
+    "ymail.com"
+  ]
+}

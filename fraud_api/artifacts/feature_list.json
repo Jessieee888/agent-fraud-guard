@@ -1,0 +1,13 @@
+[
+  "amount",
+  "log_amount",
+  "count_1h",
+  "count_24h",
+  "secs_since_prev",
+  "mean_prev_amount",
+  "amount_ratio",
+  "is_new_card",
+  "card_network",
+  "card_type",
+  "email_domain"
+]

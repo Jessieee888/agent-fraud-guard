@@ -1,0 +1,42 @@
+{
+  "evaluated_on": "validation only; the test split is not used yet (step 9)",
+  "validation_rows": 88581,
+  "validation_fraud_rate": 0.03434145019812375,
+  "at_flag_rates": {
+    "1%": {
+      "flagged": 886,
+      "fraud": 348,
+      "precision": 0.3927765237020316,
+      "recall": 0.11439842209072978,
+      "min_score": 0.2502793839481564
+    },
+    "3.5%": {
+      "flagged": 3100,
+      "fraud": 732,
+      "precision": 0.2361290322580645,
+      "recall": 0.2406311637080868,
+      "min_score": 0.1267565535110883
+    },
+    "10%": {
+      "flagged": 8858,
+      "fraud": 1332,
+      "precision": 0.1503725445924588,
+      "recall": 0.4378698224852071,
+      "min_score": 0.06821461004809323
+    }
+  },
+  "pr_auc": 0.18901930329318994,
+  "pr_auc_clean_id": 0.1020240409124621,
+  "recall_at_precision_0.5": 0.061472715318869164,
+  "folds_pr_auc": {
+    "per_fold_mean_of_3_seeds": {
+      "1": 0.1224,
+      "2": 0.1695,
+      "3": 0.1613,
+      "4": 0.1764
+    },
+    "mean": 0.1574,
+    "min": 0.1214,
+    "max": 0.1786
+  }
+}

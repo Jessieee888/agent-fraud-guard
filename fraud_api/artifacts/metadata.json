@@ -1,0 +1,58 @@
+{
+  "model": "Model A, LightGBM",
+  "trees": 269,
+  "params": {
+    "boosting_type": "gbdt",
+    "colsample_bytree": 0.7572475504859668,
+    "learning_rate": 0.0348886006452376,
+    "max_depth": -1,
+    "min_child_samples": 94,
+    "min_child_weight": 0.001,
+    "min_split_gain": 0.0,
+    "n_estimators": 5000,
+    "num_leaves": 51,
+    "random_state": 0,
+    "reg_alpha": 0.0,
+    "reg_lambda": 0.018925254214929715,
+    "subsample": 0.988184789253216,
+    "subsample_for_bin": 200000,
+    "subsample_freq": 1,
+    "metric": "average_precision",
+    "deterministic": true,
+    "force_row_wise": true,
+    "verbose": -1
+  },
+  "saved_on": "2026-12-19",
+  "git": {
+    "commit": "e307548ebaa499789807577c525d8f3977827c05",
+    "uncommitted_changes": true
+  },
+  "libraries": {
+    "lightgbm": "4.7.0",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "scikit-learn": "1.10.0",
+    "python": "3.12.10"
+  },
+  "data": "IEEE-CIS train_transaction.csv (not included)",
+  "train_rows": 413378,
+  "train_days": [
+    1.0,
+    120.8
+  ],
+  "validation_rows": 88581,
+  "validation_days": [
+    120.8,
+    152.2
+  ],
+  "early_stopping": "validation average precision, stop after 100 trees without gain",
+  "tuned_params": {
+    "learning_rate": 0.0348886006452376,
+    "num_leaves": 51,
+    "min_child_samples": 94,
+    "colsample_bytree": 0.7572475504859668,
+    "subsample": 0.988184789253216,
+    "reg_lambda": 0.018925254214929715,
+    "subsample_freq": 1
+  }
+}

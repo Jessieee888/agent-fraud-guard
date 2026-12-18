@@ -769,3 +769,30 @@ from what the agent really has: amount and the card's (buyer's) history.
 - Jesslyn removed `notebooks/03_ceiling.ipynb` (it was for comparison only). Its setup and
   results stay recorded above (entries of 2026-12-18) and in commit 6856a99, from which the
   notebook can be restored (`git checkout 6856a99 -- notebooks/03_ceiling.ipynb`).
+
+## 2026-12-19: Model A artifacts saved (step 3.10)
+- Saved model: `candidate` from notebook 03, trained on train rows only (days 1.0-120.8),
+  validation used only for early stopping (269 trees). Not refit on train + validation
+  (plan A10): the validation numbers, fold results and step 6 thresholds all belong to
+  this exact model, and no clean data would be left to re-choose thresholds for a refit
+  model. Cost: it never learns from the newest month (days 120.8-152.2). The one-month gap
+  before the test period is realistic, because chargeback labels arrive weeks late. A
+  later "production" retrain on all data is a README next step, not done here.
+- Files in `fraud_api/artifacts/` (committed): `model_a.txt` (LightGBM text format, best
+  trees only, about 1.5 MB), `feature_list.json`, `categories.json`, `metadata.json`
+  (settings, rows, days, library versions: lightgbm 4.7.0, numpy 2.5.5, pandas 3.1.2,
+  scikit-learn 1.10.0, Python 3.12.10; step 4 pins `requirements.txt` to these),
+  `metrics.json` (validation precision/recall at top 1/3.5/10%, PR-AUC, fold summary).
+  The model file holds learned trees, the feature min/max ranges and the category lists,
+  no transaction rows. The empty placeholder `model_a.joblib` was removed.
+- Samples: Jesslyn chose 5 **real** validation rows over hand-made ones. They are picked at
+  score quantiles 10%, 50%, 90%, 99%, 99.9% (expected scores 0.0065, 0.0167, 0.0682,
+  0.2502, 0.4583; none is a first-seen card) and saved with features only, no label.
+  Because they are IEEE-CIS rows (rule 11), they live in `data/artifacts/samples_a.json`,
+  git-ignored. The step 4 parity test reads them locally and sends them only to our own
+  API. On a fresh clone the notebook's save cells recreate them; the pytest check skips
+  when the file is absent.
+- Checks: reloaded model gives identical scores on all 88,581 validation rows (largest
+  difference 0.0); samples reproduce from the files. `metadata.json` records commit
+  e307548 with uncommitted changes (the save code was not yet committed when it ran).
+  The full notebook rerun reproduced every earlier number.
