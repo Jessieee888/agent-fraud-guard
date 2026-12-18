@@ -706,3 +706,61 @@ from what the agent really has: amount and the card's (buyer's) history.
   wins all folds by 0.002-0.007. The settings were tuned on 8 features. Model A keeps the
   tuned settings (all fixed rules pass), and the README states that tuning added little;
   the gain came from LightGBM itself and the card/email features.
+
+## 2026-12-18: Ablation setup (step 3.9, fixed before results)
+- Measure (Jesslyn's call): precision and recall when flagging the top 1%, 3.5% and 10% of
+  rows by score (`at_flag_rates` in training/evaluate.py, cumulative: the top 3.5% includes
+  the top 1%). No PR-AUC or ROC-AUC in this step. Real decision thresholds still come from
+  cost in step 6.
+- Runs on the 4 folds from 3.8, seed 0, Model A's tuned settings, early stopping; card and
+  email categories learned per fold. Variants: full Model A (reference); leave one group
+  out (amount, history, card, email); each group alone; information only: + hour
+  (`ts // 3600 % 24`), + day of week (`ts // 86400 % 7`), + ProductCD (categories per fold).
+  Each variant is compared with full Model A in the same fold.
+- Nothing is adopted: Model A stays tuned LightGBM with the 11 frozen features. If dropping
+  a group raises top-1% precision by more than about 1 point in most folds, that group is
+  investigated and reported, not dropped.
+- Ceiling model (information only, never deployed): LightGBM, default settings, seed 0, on
+  all `train_transaction.csv` columns except TransactionID, isFraud and TransactionDT, plus
+  our 11 features; text columns as categories learned from train; single split
+  (train → validation), same precision/recall table. The identity table (device, browser)
+  was never downloaded, so the ceiling has no device data. It lives only in
+  `notebooks/03_ceiling.ipynb` (an exception to one notebook per stage) so it can be
+  deleted by removing that one file and this entry; no other code depends on it.
+
+## 2026-12-18: Ablation and ceiling results (step 3.9)
+- Mean over the 4 folds (seed 0), precision / recall when flagging the top 1%, 3.5%, 10%:
+
+  | Variant | Precision 1% / 3.5% / 10% | Recall 1% / 3.5% / 10% | Precision change at 1% vs full |
+  |---|---|---|---|
+  | full Model A | 31.0 / 22.2 / 15.1 | 8.3 / 20.7 / 40.3 | - |
+  | - amount | 31.2 / 21.2 / 14.4 | 8.3 / 19.9 / 38.6 | +0.2 |
+  | - history | 19.9 / 16.9 / 13.0 | 5.3 / 15.8 / 34.8 | -11.1 |
+  | - card | 26.0 / 19.8 / 13.8 | 7.0 / 18.6 / 37.0 | -5.0 |
+  | - email | 25.1 / 19.7 / 14.2 | 6.7 / 18.4 / 37.8 | -5.9 |
+  | amount only | 14.6 / 10.4 / 8.8 | 3.9 / 9.7 / 23.3 | -16.5 |
+  | history only | 20.0 / 15.7 / 12.3 | 5.4 / 14.7 / 32.9 | -11.0 |
+  | card only | 7.4 / 8.0 / 7.7 | 2.0 / 7.4 / 20.5 | -23.6 |
+  | email only | 9.5 / 6.0 / 5.6 | 2.5 / 5.6 / 15.0 | -21.5 |
+  | + hour (info) | 34.1 / 23.0 / 15.3 | 9.1 / 21.5 / 40.9 | +3.1 |
+  | + day (info) | 32.4 / 22.5 / 14.9 | 8.7 / 21.1 / 39.9 | +1.4 |
+  | + ProductCD (info) | 36.9 / 25.5 / 16.3 | 9.9 / 23.9 / 43.7 | +5.9 |
+
+- Reading: card history is the most important group (removing it costs 11 points of top-1%
+  precision); card and email each add about 5-6 points. Amount adds little on top of the
+  others (no change at the top 1%, about -1 point at 3.5% and 10%), probably because
+  `mean_prev_amount` and `amount_ratio` already carry it. Warning check: removing amount
+  raised top-1% precision by more than 1 point in 2 of 4 folds, not most, so the rule is
+  not triggered; reported, nothing dropped.
+- Information only: hour (+3.1), day (+1.4) and ProductCD (+5.9) would raise top-1%
+  precision but stay excluded (unknown meaning in the agent). Reported in the README.
+- Across folds the full model's top-1% precision is 31% (39% on the single validation
+  split): fold 1 learns from only 23 days, so the fold mean is lower.
+- Ceiling model (`notebooks/03_ceiling.ipynb`, single split, 402 columns, 956 trees): top
+  1% / 3.5% / 10% precision 92.8% / 55.7% / 25.9%, recall 27.0% / 56.7% / 75.5%, vs Model A
+  on the same split 39.3% / 23.6% / 15.0% and 11.4% / 24.1% / 43.8%. Most used columns:
+  V258, C1, C14, card1, card2, addr1, mean_prev_amount, C13. Raw card1/card2/addr1 as
+  numbers let it partly recognize individual cards, so the ceiling is an upper bound, not a
+  fair target. No device data (identity table not downloaded).
+- The notebook rerun reproduced every earlier number (split, baseline, 8 runs, RF, tuning,
+  quick checks, 3.8) exactly.

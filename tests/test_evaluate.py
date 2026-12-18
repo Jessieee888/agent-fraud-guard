@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from training.evaluate import band_table, evaluate, recall_at_precision
+from training.evaluate import at_flag_rates, band_table, evaluate, recall_at_precision
 
 
 def test_perfect_score_gives_pr_auc_1():
@@ -93,3 +93,34 @@ def test_bad_labels_raise():
 def test_length_mismatch_raises():
     with pytest.raises(ValueError, match="same length"):
         evaluate([0, 1, 1], [0.1, 0.9])
+
+
+def test_at_flag_rates_hand_example():
+    # 10 rows, 3 fraud; sorted by score: F, L, F, L, L, F, L, L, L, L
+    y = [1, 0, 1, 0, 0, 1, 0, 0, 0, 0]
+    s = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05]
+    table = at_flag_rates(y, s, rates=(0.1, 0.3, 1.0))
+    assert list(table["flagged"]) == [1, 3, 10]
+    assert list(table["fraud"]) == [1, 2, 3]
+    assert table["precision"].tolist() == pytest.approx([1.0, 2 / 3, 0.3])
+    assert table["recall"].tolist() == pytest.approx([1 / 3, 2 / 3, 1.0])
+    assert table["min_score"].tolist() == pytest.approx([0.9, 0.7, 0.05])
+
+
+def test_at_flag_rates_counts_everything_above_the_cut():
+    # top 3.5% includes the top 1% (cumulative), unlike the band table
+    rng = np.random.default_rng(3)
+    y = (rng.random(2000) < 0.05).astype(int)
+    y[0] = 1
+    s = rng.random(2000)
+    table = at_flag_rates(y, s)
+    bands = band_table(y, s)
+    assert list(table.index) == ["1%", "3.5%", "10%"]
+    assert list(table["flagged"]) == [20, 70, 200]
+    assert table.loc["3.5%", "fraud"] == bands.loc["top 1%", "fraud"] + bands.loc["1-3.5%", "fraud"]
+    assert table["recall"].is_monotonic_increasing
+
+
+def test_at_flag_rates_bad_rate_raises():
+    with pytest.raises(ValueError, match="rate"):
+        at_flag_rates([0, 1], [0.1, 0.9], rates=(0.0,))

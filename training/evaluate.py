@@ -100,3 +100,39 @@ def evaluate(y_true, score, clean_id=None):
         "base_rate_clean": float(base_rate_clean),
         "bands": band_table(y, s),
     }
+
+
+FLAG_RATES = (0.01, 0.035, 0.10)
+
+
+def at_flag_rates(y_true, score, rates=FLAG_RATES):
+    """Precision and recall if we flag the top share of rows by score (step 3.9).
+
+    For each rate (e.g. 0.01 = top 1%): flagged rows, fraud among them,
+    precision (fraud / flagged) and recall (fraud / all fraud), plus the lowest
+    score that is still flagged. Unlike band_table, each row counts everything
+    above the cut (the whole top 3.5%, not 1-3.5%). Rows are sorted by score,
+    highest first, ties kept in input order, cut by row position, as in band_table.
+    """
+    y, s = _check(y_true, score)
+    n = len(y)
+    order = np.argsort(-s, kind="stable")
+    y_sorted, s_sorted = y[order], s[order]
+    total_fraud = y.sum()
+
+    rows = []
+    for rate in rates:
+        if not 0 < rate <= 1:
+            raise ValueError("each rate must be above 0 and at most 1")
+        k = max(int(round(n * rate)), 1)
+        fraud = int(y_sorted[:k].sum())
+        rows.append({
+            "flag top": f"{rate:.1%}".replace(".0%", "%"),
+            "flagged": k,
+            "fraud": fraud,
+            "precision": fraud / k,
+            "recall": fraud / total_fraud,
+            "min_score": s_sorted[k - 1],
+        })
+    return pd.DataFrame(rows).set_index("flag top")
+
