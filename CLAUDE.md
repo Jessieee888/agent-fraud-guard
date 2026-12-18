@@ -57,6 +57,7 @@ Decision actions: **allow**, **ask confirmation**, **hold for review**, **block*
 | `agent_payments/fraud_client.py` | Calls the API, 90 s timeout, fail-closed |
 | `agent_payments/guard.py` | Code-level enforcement and prompt-injection scanner |
 | `agent_payments/store_log.py` | Per-buyer purchase history used for velocity features |
+| `agent_payments/buyer_profile.py` | Mock buyer profile: card network, card type, email domain (no card numbers or full emails) |
 | `agent_payments/merchants.py` | Mock e-commerce store(s), including a switchable "bad merchant" mode |
 | `training/` | Shared training code: features, split, evaluation, explanations |
 | `notebooks/` | One notebook per stage, 01 to 05 |
@@ -71,7 +72,7 @@ Two dependency sets, kept separate: `pyproject.toml` (agent side, with groups `d
 ## 6. Models (summary)
 
 - **Data:** IEEE-CIS `train_transaction.csv` (about 590k rows, about 3.5% fraud, label `isFraud`). `TransactionDT` is an offset in seconds from an unknown start, not a real timestamp, so hour of day and day of week are unknown.
-- **Features:** only what exists at checkout: amount (raw and log) and per-card velocity from past rows (counts in 1 h and 24 h, seconds since previous, mean of earlier amounts, amount ratio, new-card flag). No hour, day or product type (`ProductCD`) features: their meaning is unknown, so the agent could only guess them. Only time gaps and amounts, which mean the same in IEEE-CIS and in the agent. Card identity is an approximation built from `card1`, `card2`, `card3`, `card5`, `addr1` (a more precise ID using `D1` was tried in step 3.3 and rejected because it over-split cards; `D1` is never a feature).
+- **Features:** only what exists at checkout: amount (raw and log), per-card velocity from past rows (counts in 1 h and 24 h, seconds since previous, mean of earlier amounts, amount ratio, new-card flag), and card network (`card4`), card type (`card6`) and email domain (`P_emaildomain`) as categories (added 2026-12-18 after a fixed-rule check, see `docs/decisions.md`). No hour, day or product type (`ProductCD`) features: their meaning is unknown, so the agent could only guess them. Card identity is an approximation built from `card1`, `card2`, `card3`, `card5`, `addr1` (a more precise ID using `D1` was tried in step 3.3 and rejected because it over-split cards; `D1` is never a feature). In the agent, card network, card type and email domain come from a mock buyer profile (`agent_payments/buyer_profile.py`).
 - **Split:** sort by `TransactionDT`, 70% train, 15% validation, 15% test.
 - **Model A (supervised):** logistic regression baseline, then LightGBM (tuned with Optuna on validation), with Random Forest as a comparison only.
 - **Model B (unsupervised):** Isolation Forest on unlabeled rows, optional Keras autoencoder. Labels are used only for evaluation.
@@ -115,6 +116,8 @@ Cut line if time runs short: steps 1 to 6, 8 and 11 are required, plus the rules
 - The AP2 handler is demo-grade (local signing key, no real credential provider).
 - IEEE-CIS is from 2019 and fraud patterns change.
 - Injection defenses are tested against a finite attack set and are not a proof of safety.
+- Card network, card type and email domain in the demo come from mock buyer profiles that we set, so the model's reaction to them is staged. The AP2 payment itself is the codelab's "Demo card", not linked to the profile.
+- Email domain can penalize privacy-minded real buyers (for example, private email providers); its gain is mostly on rows with incomplete card data.
 - Render free tier sleeps after about 15 minutes idle (about 1 minute to wake). Wake it before demos.
 - UCP client and AP2 handler come from Google's codelab. Credit it and check its license before making the repo public.
 

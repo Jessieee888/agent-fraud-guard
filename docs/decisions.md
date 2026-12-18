@@ -540,3 +540,48 @@ from what the agent really has: amount and the card's (buyer's) history.
   0.106. The gain seems to come from feature sampling and leaf size, not the learning rate.
 - Bands (validation): top 1% precision 26.1% (7.6% of fraud); 1-3.5% 14.7%; 3.5-10%
   10.3%; the top 10% holds 37.8% of all fraud (logistic: 22.7%); 62.2% sits in the rest.
+
+## 2026-12-18: Quick check of card type and email domain (fixed before running)
+- Context: after seeing the tuned result (0.1388), we test three readable IEEE-CIS
+  columns that a real checkout could have: `card4` (card network), `card6` (debit or
+  credit) and `P_emaildomain` (buyer's email domain). This is a decision made after
+  seeing results, so the rule is fixed first and the outcome is reported either way.
+- Notebook-only check. No change to `training/`, the API or the agent unless a group
+  passes and Jesslyn then decides the agent work (about 5-7 h) is worth it.
+- Three runs: + card (card4, card6), + email (P_emaildomain), + both. Same tuned
+  settings, seed 0, early stopping on validation, no re-tuning (re-tuning would reuse
+  validation again).
+- Encoding, fixed now: missing values become "missing"; email domains seen fewer than
+  500 times in train become "other"; categories come from train only and are passed to
+  LightGBM as pandas categories.
+- Rule: a group counts as helping only if validation PR-AUC beats 0.1388 by more than
+  0.005. Clean-ID PR-AUC is reported next to it. A passing group still has to hold in
+  3.8 (folds and seeds) before it becomes part of Model A.
+- Caveats for the README if adopted: in the demo the mock buyers' card and email values
+  are set by us, so the model's reaction to them is staged; email domain can penalize
+  privacy-minded real buyers.
+
+## 2026-12-18: Card type and email domain adopted (quick-check result)
+- Result on validation (tuned settings, seed 0, no re-tuning):
+
+  | Features | Trees | PR-AUC | Clean-ID PR-AUC |
+  |---|---|---|---|
+  | 8 features (reference) | 119 | 0.139 | 0.084 |
+  | + card (card4, card6) | 124 | 0.159 | 0.099 |
+  | + email (P_emaildomain) | 106 | 0.162 | 0.086 |
+  | + both | 269 | 0.189 | 0.102 |
+
+  All three beat 0.1388 by more than 0.005, so all pass the rule. Categories after
+  encoding: card4 5, card6 5, email domain 23.
+- Reading: card type is the solid gain on clean IDs (0.084 to 0.099). Email adds a lot on
+  all rows but little on clean IDs (0.084 to 0.086): most of its gain is on rows with
+  incomplete card data, which the agent never has. The README reports this breakdown.
+- Decision (Jesslyn): adopt both. Model A's candidate for 3.8 is the 8 features plus
+  card4, card6 and P_emaildomain, with the current tuned settings (not re-tuned, to avoid
+  reusing validation again). It must still hold across folds and seeds in 3.8.
+- Work this adds (about 5-7 h): move the encoding into `training/features.py` with tests,
+  and widen `check_columns` to the new feature list (step 3); request fields and
+  validation in the API (step 4); `agent_payments/buyer_profile.py` and `fraud_client`
+  sending the three fields (step 5).
+- Limitations added to CLAUDE.md: demo values are set by us (staged), the AP2 payment
+  stays "Demo card", and email domain can penalize privacy-minded buyers.
