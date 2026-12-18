@@ -627,3 +627,82 @@ from what the agent really has: amount and the card's (buyer's) history.
 - `extra_velocity_features` and its tests stay in the code so the check can be rerun
   (like `id_mode="d1"`); they are not in FEATURE_COLUMNS. The shared `_history` helper now
   serves both velocity functions; all old velocity tests still pass.
+
+## 2026-12-18: Quick check of recipient email domain (final feature round, fixed before running)
+- Candidate: `R_emaildomain` (recipient's email domain; about 3 in 4 rows empty), as
+  neutral `recipient_email_domain`. In the agent it fits the gift card flow ("delivered
+  by email"); other products leave it empty ("missing").
+- Encoding: the same as `email_domain` (missing → "missing", domains under 500 in train →
+  "other", categories from train only).
+- One run on top of the 11 features, with the 3.7 tuned settings (no re-tuning), seed 0,
+  early stopping on validation.
+- Rule: adopted only if validation PR-AUC beats 0.1890 by more than 0.005. Clean-ID
+  PR-AUC reported next to it. If adopted, it must still hold in 3.8.
+- Known risk, written down before the result: in IEEE-CIS, whether this field is filled
+  mostly follows the undocumented product type, so part of any gain may be a product-type
+  proxy that only matches the agent's gift cards by coincidence.
+- After this check the feature list is frozen for 3.8, whatever the result.
+- Result (validation, tuned settings, seed 0): R_emaildomain empty in 75.1% of train rows;
+  15 categories. 11 features: PR-AUC 0.1890, clean-ID 0.1020. 11 + recipient email domain:
+  PR-AUC 0.2125, clean-ID 0.1343, 404 trees. Passes the number rule.
+- Proxy check (information only, run after the rule had decided): a plain yes/no "recipient
+  email filled" gives PR-AUC 0.2121 (clean-ID 0.1256), almost all of the gain. In train,
+  "filled" is 0% for product W (72% of rows, about 2% fraud) and 65-100% for C, R, S, H.
+  Fraud is 7.7% when filled vs 2.1% when empty. So the gain is mostly the undocumented
+  product type (ProductCD) coming back in, which was excluded on purpose. In the agent,
+  "filled" would mean "gift card", so every gift card would get about 3.6x the risk from
+  IEEE-CIS's product mix, not from anything known about gift cards.
+- Decision (Jesslyn): **not adopted**, although it passes the number rule, because it breaks
+  the earlier principle (no features whose meaning in the agent is a guess) and that risk was
+  written down before the run. Gift card risk is handled by the rules layer. The README
+  reports this finding.
+- **Feature list frozen at 11 for 3.8 onward**: amount, log_amount, count_1h, count_24h,
+  secs_since_prev, mean_prev_amount, amount_ratio, is_new_card, card_network, card_type,
+  email_domain.
+
+## 2026-12-18: Folds and seeds setup (step 3.8, fixed before results)
+- `time_folds` (training/split.py): train + validation rows (days 1-152; test untouched),
+  sorted by time, cut into 5 equal blocks; 4 expanding-window folds (fold k trains on
+  blocks 1..k, is checked on block k+1); same-second rule as `time_split`. Real folds:
+  train 100k / 201k / 301k / 402k rows; check blocks of 100,392 rows each (days 23.6-52.9,
+  52.9-86.0, 86.0-117.1, 117.1-152.2) with 3,483 / 4,105 / 3,842 / 3,579 frauds.
+- Per fold: card/email categories learned from that fold's train part only; velocity
+  features built on all rows (earlier rows are real history); early stopping on the
+  fold's check block (slightly optimistic, equally in every fold).
+- Runs: Model A (LightGBM, 11 features, 3.7 tuned settings) with seeds 0, 1, 2; logistic
+  regression (8 numeric features) once per fold (no randomness); default LightGBM and
+  default RF on the 11 features with seeds 0, 1, 2 (for the RF rule, default vs default).
+- Rules (from earlier entries): Model A beats logistic regression in every fold and seed;
+  mean Model A PR-AUC ≥ 0.10; RF wins only if it beats default LightGBM in every fold and
+  seed by more than default LightGBM's spread (highest minus lowest PR-AUC over all folds
+  and seeds). Clean-ID PR-AUC and Model A's spread are reported for information.
+- Written down in advance: early folds learn from less data and include the day 0-30
+  period, so lower scores there are expected; the tuned settings were picked on a period
+  close to fold 4, so fold 4 may flatter Model A, and folds 1-3 are the more honest check.
+
+## 2026-12-18: Folds and seeds result (step 3.8)
+- PR-AUC per fold (check block), mean of 3 seeds:
+
+  | Fold (check days) | Random | Logistic | RF default | LightGBM default | Model A |
+  |---|---|---|---|---|---|
+  | 1 (23.6-52.9) | 0.035 | 0.061 | 0.075 | 0.118 | 0.122 |
+  | 2 (52.9-86.0) | 0.041 | 0.075 | 0.114 | 0.167 | 0.170 |
+  | 3 (86.0-117.1) | 0.038 | 0.074 | 0.100 | 0.156 | 0.161 |
+  | 4 (117.1-152.2) | 0.036 | 0.068 | 0.106 | 0.177 | 0.176 |
+
+  Clean-ID PR-AUC, Model A: 0.071 / 0.104 / 0.100 / 0.094 (logistic 0.033-0.044).
+- Rule 1 (beat logistic in every fold and seed): passes, 12 of 12. Rule 2 (mean ≥ 0.10):
+  passes, mean 0.157 (min 0.121, max 0.179). The LightGBM target from 3.5 is met.
+- RF rule: default LightGBM spread 0.062; RF loses to default LightGBM in every fold
+  (by about 0.04-0.07), so RF does not win. LightGBM stays; RF is not tuned.
+- Spread of Model A (0.057) is mostly differences between time periods and training size
+  (fold 1 learns from 23 days), not luck. Seed-to-seed spread within a fold: Model A
+  0.001-0.003, default LightGBM 0.000-0.005, RF 0.001-0.002. So the 0.005 tie margin
+  used in 3.6 and 3.7 was about the size of seed noise. (Default LightGBM has no row or
+  feature sampling; its small seed effect in folds 2-4 likely comes from LightGBM's
+  sampling of rows when building value bins on more than 200k rows; fold 1 has 100k.)
+- Tuning adds little: Model A beats default LightGBM by about +0.003 on average (wins folds
+  1-3 by 0.002-0.005, loses fold 4 by 0.001), which is within seed noise; on clean IDs it
+  wins all folds by 0.002-0.007. The settings were tuned on 8 features. Model A keeps the
+  tuned settings (all fixed rules pass), and the README states that tuning added little;
+  the gain came from LightGBM itself and the card/email features.

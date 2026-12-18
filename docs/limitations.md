@@ -17,3 +17,31 @@ agent, and two identifiers in these files still say so:
 They are names only: the mock stores do not check them, and the user never sees them
 in the chat. Everything written for this project (stores, tools, agent, tests) uses
 e-commerce terms.
+
+## Model A features: what was not used, and why
+
+Model A uses 11 features: amount (raw and log), six card-history features, card network,
+card type (debit or credit) and the buyer's email domain. Top IEEE-CIS competition models
+rely heavily on signals an agent-driven checkout does not have: device and browser
+fingerprints, Vesta's engineered V columns, hidden network counts (C), match checks (M),
+and client-level aggregations that partly remember earlier fraud labels. Results here
+describe a deliberately narrower model.
+
+Tried and not used (details in `docs/decisions.md`):
+
+- Product type (`ProductCD`): letters undocumented, so the agent could only guess a code.
+- Hour and day: the dataset's start time is unknown.
+- A finer card ID from `D1`: split real cards and destroyed history.
+- More history aggregates (7-day count, money spent in 1 h and 24 h, gap to the second
+  last purchase): no gain; the existing history features already carry this.
+- Recipient email domain: raised validation PR-AUC from 0.189 to 0.213, but a plain
+  "recipient email filled or not" gave almost the same gain. In IEEE-CIS that flag mostly
+  follows the undocumented product type, so the gain was a hidden product signal. In the
+  agent it would have meant "every gift card looks 3.6x riskier", for reasons unrelated to
+  gift cards. Gift card risk is handled by deterministic rules instead.
+- Amount cents: in IEEE-CIS odd cents often mean currency conversion (foreign buyers); in
+  the mock store the cents come from the prices we set, so they would mislead.
+
+Card network, card type and email domain in the demo come from mock buyer profiles that we
+set, so the model's reaction to them is staged. Email domain can penalize privacy-minded
+real buyers.
