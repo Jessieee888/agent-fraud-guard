@@ -75,7 +75,7 @@ Two dependency sets, kept separate: `pyproject.toml` (agent side, with groups `d
 - **Split:** sort by `TransactionDT`, 70% train, 15% validation, 15% test.
 - **Model A (supervised):** logistic regression baseline, then LightGBM (tuned with Optuna on validation), with Random Forest as a comparison only.
 - **Model B (unsupervised):** Isolation Forest on unlabeled rows, optional Keras autoencoder. Labels are used only for evaluation.
-- **Metric:** PR-AUC computed as **average precision** (random baseline = the fraud rate of the evaluated split, about 0.035 overall but it drifts), plus recall at precision 0.5, a score band table, confusion matrix and a cost metric. Also report PR-AUC on clean-ID rows (closest to the agent).
+- **Metric:** headline numbers are precision and recall at the chosen operating threshold (business impact). PR-AUC computed as **average precision** is used to compare and shortlist models (random baseline = the fraud rate of the evaluated split, about 0.035 overall but it drifts), plus recall at precision 0.5, a score band table, confusion matrix and a cost metric. Also report PR-AUC on clean-ID rows (closest to the agent).
 - **Thresholds:** picked on validation by minimizing cost (assumption: missed fraud costs 1, wrongly blocked real buyer costs 0.1).
 - **Agent rollout:** Model A first. Model B is added later, only if evaluation shows it helps.
 - **Explanations:** SHAP top contributing features for A, turned into readable sentences. Model B reasons are coarser (features furthest from normal). Gemini may rephrase reasons but must use **only** the reasons it is given.
@@ -96,7 +96,7 @@ Update the checkboxes as steps finish. Do one step per session.
 - [ ] 10. Streamlit dashboard
 - [ ] 11. README, test log, limitations, demo recording, buffer
 
-Cut line if time runs short: steps 1 to 6, 8 and 11 are required. Cut the autoencoder first, then Model B, then Streamlit. Always keep fail-closed, the code-level guard and the PR-AUC evaluation.
+Cut line if time runs short: steps 1 to 6, 8 and 11 are required, plus the rules layer (step 6) and the feedback loop (step 10, required even without Streamlit). Cut first: anomaly score as a Model A feature, then the second anomaly method, then the autoencoder, then Model B, then Streamlit. Always keep fail-closed, the code-level guard, the rules layer, the feedback loop and the PR-AUC evaluation. Graph methods are a README next step only (see `docs/plan.md` section 8).
 
 ## 8. How to work
 

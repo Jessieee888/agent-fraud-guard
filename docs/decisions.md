@@ -487,3 +487,56 @@ from what the agent really has: amount and the card's (buyer's) history.
 - Note on RF settings: 100 trees (default). More trees only smooth RF's average and do
   not overfit; the overfitting risk is depth (`max_depth=None`, `min_samples_leaf=1`
   let a leaf hold one row), which is left at default in this comparison.
+
+## 2026-12-18: Optuna tuning setup (step 3.7, fixed before results)
+- Optuna 5.1.0 added to the `training` group only (pinned in `uv.lock`), never to
+  `fraud_api/requirements.txt`: Render only loads the finished model.
+- Data setup stays as chosen in 3.6: no class weight, all days, keep "nan" rows.
+- Objective: validation PR-AUC on **all rows** (matches the 0.10 target and uses every
+  validation fraud row, so less noise). Clean-ID PR-AUC is reported for every result.
+- Search space (6 settings): learning_rate 0.01-0.2 (log), num_leaves 8-128,
+  min_child_samples 20-1000 (log), feature_fraction 0.5-1.0, bagging_fraction 0.5-1.0
+  with bagging_freq 1, lambda_l2 0.001-10 (log). TPE sampler, seed 0, 40 trials,
+  early stopping on validation in every trial. In code the scikit-learn names are used
+  (`colsample_bytree`, `subsample`, `subsample_freq`, `reg_lambda`). `make_lightgbm`
+  accepts only these tunable settings, so tuning can never change the seed, metric
+  or determinism.
+- Keep rule: tuned settings replace the defaults only if they beat default LightGBM
+  (0.133) by more than 0.005 on validation PR-AUC; otherwise keep the defaults
+  (simpler, and a small win after 40 tries is probably luck). 3.8 checks the winner
+  across folds and seeds.
+
+## 2026-12-18: Plan changes from Scott's feedback
+- Scott (prospective employer) advised: focus on precision and recall (business
+  impact), use average precision to shortlist; close the feedback loop; use simple
+  deterministic rules; consider other anomaly methods and graph methods.
+- Adopted (see `docs/plan.md` section 8):
+  - Headline numbers: precision and recall at the chosen operating threshold.
+    Average precision stays for comparing and shortlisting models in step 3.
+  - Rules layer in step 6 (duplicate checkout, rapid repeats, large quantity), required.
+    Impossible travel cannot be done (no location in the agent flow): a limitation.
+  - Feedback loop, required (Jesslyn's call), even if Streamlit is cut: reviewers mark
+    holds approve/reject; flag rate and flag precision are computed over time. In this
+    project the reviewer is the demo user, so these numbers show the mechanism, not
+    model quality. Model B is still judged on IEEE-CIS labels.
+  - Optional: a second anomaly method, then (cut first) B's anomaly score as a Model A
+    feature, reported whether or not it helps.
+  - Graph methods: README next step only. The links in IEEE-CIS (cards, addresses,
+    email domains) are not visible to the agent at checkout.
+- First email to Scott listed "time, product type" as features; both were dropped
+  (unknown start time, undocumented product codes). The reply corrects this.
+
+## 2026-12-18: Optuna tuning result (step 3.7)
+- Best of 40 trials (trial 25): learning_rate 0.035, num_leaves 51, min_child_samples 94,
+  colsample_bytree 0.757, subsample 0.988 (bagging_freq 1), reg_lambda 0.019; 119 trees.
+  Validation PR-AUC 0.1388 (default LightGBM 0.1327, logistic 0.064, random 0.034);
+  clean-ID 0.0842 (default 0.080, random 0.024); recall at precision 0.5 = 0.037.
+- Keep rule: 0.1388 - 0.1327 = 0.0061 > 0.005, so the tuned settings are kept, by a
+  narrow margin. Honest reading: tuning adds little over the defaults; the result is the
+  best of 40 tries on the same validation set, so it is slightly optimistic. 3.8 checks it
+  across folds and seeds.
+- Stability: the top 5 trials score 0.1377-0.1388 with similar settings (num_leaves 35-51,
+  min_child_samples 80-180, colsample_bytree 0.70-0.80) but learning rates from 0.015 to
+  0.106. The gain seems to come from feature sampling and leaf size, not the learning rate.
+- Bands (validation): top 1% precision 26.1% (7.6% of fraud); 1-3.5% 14.7%; 3.5-10%
+  10.3%; the top 10% holds 37.8% of all fraud (logistic: 22.7%); 62.2% sits in the rest.

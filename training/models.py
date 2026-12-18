@@ -86,10 +86,20 @@ def logistic_coefficients(model):
     return pd.Series(coef, index=names).reindex(FEATURE_COLUMNS)
 
 
-def make_lightgbm(class_weight=None, seed=0):
-    """LightGBM with default settings (tuning comes in 3.7), plan A7.
+# Settings that tuning (training/tune.py) may change. scikit-learn style names:
+# colsample_bytree = feature_fraction, subsample = bagging_fraction,
+# subsample_freq = bagging_freq, reg_lambda = lambda_l2.
+TUNABLE_PARAMS = ["learning_rate", "num_leaves", "min_child_samples",
+                  "colsample_bytree", "subsample", "subsample_freq", "reg_lambda"]
+
+
+def make_lightgbm(class_weight=None, seed=0, params=None):
+    """LightGBM, plan A7. Default settings unless params are given.
 
     class_weight: None or "balanced" (fraud rows weigh more).
+    params: optional dict of tuned settings (only TUNABLE_PARAMS), e.g. from
+    training.tune. Anything else is refused, so tuning can never switch off the
+    seed, the metric or determinism.
     No filling, log or scaling: trees only ask "is it bigger than x?", and
     LightGBM handles empty values itself. deterministic=True with a fixed seed
     gives the same model on every run. The metric is average precision
@@ -97,7 +107,12 @@ def make_lightgbm(class_weight=None, seed=0):
     """
     if class_weight not in (None, "balanced"):
         raise ValueError('class_weight must be None or "balanced"')
+    params = dict(params or {})
+    unknown = set(params) - set(TUNABLE_PARAMS)
+    if unknown:
+        raise ValueError(f"unknown LightGBM params {sorted(unknown)}, allowed: {TUNABLE_PARAMS}")
     return lgb.LGBMClassifier(
+        **params,
         n_estimators=MAX_TREES,
         class_weight=class_weight,
         metric="average_precision",

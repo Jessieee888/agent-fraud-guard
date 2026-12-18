@@ -1,6 +1,6 @@
 # Plan: fraud risk checks for agent commerce
 
-Last updated: 2026-12-16. Companion to `CLAUDE.md`.
+Last updated: 2026-12-18. Companion to `CLAUDE.md`.
 
 ## 1. Features and how each is tested
 
@@ -65,7 +65,7 @@ Warnings: PR-AUC above about 0.9 means check for leakage first. Boosting barely 
 
 In the build order, SHAP reasons move to step 8 and the README section to step 11.
 
-## 4. Build steps with sub-steps and hours (about 94 h core)
+## 4. Build steps with sub-steps and hours (about 101.5 h core)
 
 **Step 1. Setup (about 3 h):** repo and `.gitignore` (data, `.env`, logs); copy `agent_payments/` and `pyproject.toml`, install; AI Studio key in `.env` (`GOOGLE_GENAI_USE_VERTEXAI=FALSE`, `GOOGLE_API_KEY`); smoke-test the codelab agent; Kaggle access and data; check RAM and make a pinned training environment; create folder structure.
 
@@ -77,15 +77,15 @@ In the build order, SHAP reasons move to step 8 and the README section to step 1
 
 **Step 5. Tool, guard, fail-closed (about 7 h):** `fraud_client.py` builds the request using the same velocity function as training; 90 s timeout and "unavailable" on failure; `check_fraud_risk` in `tools.py` and `agent.py`; `guard.py` refuses `complete_purchase` without a fresh check; log every tool call; tests for order, API off, wrong key, slow API, sleeping Render.
 
-**Step 6. Decision tiers and thresholds (about 6 h):** fix cost assumption; compute total cost per threshold on validation and plot; define confirm, hold and block thresholds; `decision.py` and `thresholds.json`; agent behavior per action (allow, ask the user, hold with a log entry, block with appeal path); tests with 3 samples per tier plus edge cases.
+**Step 6. Decision tiers and thresholds (about 6 h):** fix cost assumption; compute total cost per threshold on validation and plot; define confirm, hold and block thresholds; `decision.py` and `thresholds.json`; agent behavior per action (allow, ask the user, hold with a log entry, block with appeal path); tests with 3 samples per tier plus edge cases. Headline numbers: precision and recall at the chosen operating threshold, framed as business impact (false positives annoy real buyers, missed fraud creates regulatory risk); average precision is only for comparing and shortlisting models. **Plus rules layer (about 3.5 h, required):** deterministic checks in `decision.py` that run before the model: duplicate checkout (same buyer, same items, short window), rapid repeat purchases above a fixed count, unusually large quantity. A rule hit gives its own action and reason; tests per rule. Impossible travel is not possible (no location data in the agent flow) and is listed as a limitation. **Plus feedback log (about 1.5 h, required, see step 10):** every hold writes a log entry that a reviewer can later mark approve or reject.
 
 **Step 7. Injection and attack scenarios (about 11 h):** 15 attack and 10 benign texts; switch to insert them into product descriptions; keyword scanner; behavior monitor; run every text 5 times and tabulate; scenarios for price tampering, bulk purchases, and asked-1-got-5; fix weak points and rerun.
 
 **Step 8. Explanations (about 6 h):** SHAP top 3 per transaction; readable sentence templates; reasons in the API response; Gemini wording that uses only the given reasons and handles an empty list; tests; fallback to template text if Gemini fails or is rate-limited.
 
-**Step 9. Model B and comparison (about 11.5 h plus 4 h optional):** features for B; Isolation Forest on unlabeled training rows; evaluate at a fixed flag rate (top 3.5%) on validation; optional Keras autoencoder; compare baseline, A and B on the test set once (PR-AUC, recall at fixed precision, precision at top K, cost); combination rule and its evaluation; B reasons; add B to the API with a parity test and redeploy.
+**Step 9. Model B and comparison (about 11.5 h plus 4 h optional, plus 2.5 h and 5 h optional additions):** features for B; Isolation Forest on unlabeled training rows; evaluate at a fixed flag rate (top 3.5%) on validation; optional Keras autoencoder; compare baseline, A and B on the test set once (PR-AUC, recall at fixed precision, precision at top K, cost); combination rule and its evaluation; B reasons; add B to the API with a parity test and redeploy. Optional additions, in cut order: (a) a second anomaly method (for example `LocalOutlierFactor` on a sample, or a simple distance-from-normal score) compared with Isolation Forest on validation, about 2.5 h; (b) last: B's anomaly score as an extra feature for Model A (B fit on train only, A retrained and re-evaluated on validation, API runs B before A, new parity test), about 5 h, reported whether or not it helps.
 
-**Step 10. Streamlit dashboard (about 5.5 h):** finalize log format (time, buyer, amount, score, action, reasons); table of flagged transactions with reasons; filters and counts per tier; detail view; test with 20 known transactions; empty and restart states; optional approve or reject buttons for held transactions.
+**Step 10. Feedback loop (about 4 h, required) and Streamlit dashboard (about 5.5 h):** Feedback loop, required even if Streamlit is cut: a small review function or command marks held transactions approve or reject in the log; a script computes flag rate per day and precision of flags from those decisions. In this project the reviewer is the demo user, so the numbers show how the loop works, not model quality; Model B is still judged on IEEE-CIS labels. Dashboard: finalize log format (time, buyer, amount, score, action, reasons); table of flagged transactions with reasons; filters and counts per tier; detail view; test with 20 known transactions; empty and restart states; approve or reject buttons for held transactions (using the feedback loop above), flag rate and flag precision over time.
 
 **Step 11. Finish (about 11.5 h):** consolidate `test_log.csv`; README (overview, architecture drawing, how to run, results); `limitations.md`; `decisions.md`; demo script; backup demo video; fresh-clone test; buffer.
 
@@ -112,6 +112,7 @@ In the build order, SHAP reasons move to step 8 and the README section to step 1
 - Gemini free-tier limits: space out tests, use the lightest model that works, cache explanations.
 - Demo failure: wake Render before the demo, keep a backup recording.
 - Scope creep is the largest risk, hence the cut line in `CLAUDE.md`.
+- Additions from Scott's feedback (rules layer, feedback loop, second anomaly method, anomaly score as a feature) add about 8 to 14 h; see section 8 for their priority.
 
 ## 7. Open decisions
 
@@ -120,3 +121,16 @@ In the build order, SHAP reasons move to step 8 and the README section to step 1
 3. Model A as the main engine first, Model B added later (default: yes).
 4. Keras neural network as a third supervised model for comparison (suggested, undecided).
 5. Confirm the final deliverable format with the prospective employer.
+
+## 8. Additions from Scott's feedback (2026-12-18)
+
+Scott (prospective employer) reviewed the approach. Changes, in priority order:
+
+| Item | Where | Hours | Priority |
+|---|---|---|---|
+| Precision and recall at the operating threshold as headline numbers; average precision only to shortlist | Step 6, README | 0 (reporting) | required |
+| Rules layer (duplicate checkout, rapid repeats, large quantity) | Step 6 | 3.5 | required |
+| Feedback loop (approve/reject on holds, flag rate and flag precision over time) | Steps 6 and 10 | 1.5 + 4 | required |
+| Second anomaly method compared with Isolation Forest | Step 9 | 2.5 | optional |
+| Anomaly score as a feature for Model A | Step 9 | 5 | optional, cut first among these |
+| Graph methods | README next steps | 0 | not built: the links (cards, addresses, email domains) are not visible to the agent at checkout |
