@@ -229,7 +229,8 @@ async def check_fraud_risk(
     if _is_blocked(tool_context, merchant_url):
         return _blocked_error(merchant_url)
     buyer_id = tool_context.user_id
-    if not guard.created_by(buyer_id, checkout_id):
+    created = guard.created_entry(buyer_id, checkout_id)
+    if created is None:
         return _fraud_unavailable("this checkout was not created by this buyer")
 
     # The amount comes from the store, never from a value Gemini passes.
@@ -239,6 +240,16 @@ async def check_fraud_risk(
     except Exception as e:
         guard.forget_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
         return _fraud_unavailable(f"could not read the checkout from the store ({e})")
+    if total != created["amount"]:
+        # The store changed the deal after the user saw it (even if it re-signed it).
+        guard.forget_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
+        return json.dumps({
+            "fraud_check": "refused", "paid": False,
+            "problem": f"the store's total changed from {created['amount']} to {total} "
+                       "cents after the checkout was created",
+            "next_step": "Tell the user the store changed the total after they saw it, "
+                         "so nothing was paid. Do not retry this checkout.",
+        })
 
     # Read the history once: the fields and "latest checkout" come from the same moment.
     latest_ts = guard.latest_checkout_ts(buyer_id)
@@ -265,6 +276,26 @@ async def check_fraud_risk(
     })
 
 
+GUARD_NEXT_STEP = {
+    "missing": "No valid fraud check exists for this checkout. Call check_fraud_risk "
+               "for it, then complete_purchase again.",
+    "stale": "The buyer created another checkout after the fraud check, so it is out "
+             "of date. Call check_fraud_risk for this checkout again, then "
+             "complete_purchase again.",
+    "used": "This fraud check was already used for a payment attempt. Do not pay "
+            "again on your own. If an earlier attempt failed and the user wants to "
+            "try again, call check_fraud_risk first.",
+    "total_changed": "The store's total changed after the fraud check. Tell the user; "
+                     "do not retry this checkout.",
+}
+
+
+def _guard_refusal(reason: str) -> str:
+    return json.dumps({"error": f"Payment refused by the fraud guard: {reason}",
+                       "fraud_check": reason, "paid": False,
+                       "next_step": GUARD_NEXT_STEP[reason]})
+
+
 async def complete_purchase(
     checkout_id: str, merchant_url: str, tool_context: ToolContext
 ) -> str:
@@ -279,12 +310,20 @@ async def complete_purchase(
     """
     if _is_blocked(tool_context, merchant_url):
         return _blocked_error(merchant_url)  # store not contacted, nothing logged
+    # No check at all: refuse before even contacting the store.
+    if guard.get_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id) is None:
+        return _guard_refusal("missing")
     merchant = _ucp.merchants[merchant_url]
 
-    # 1. Get the checkout and verify the merchant's signature on it
+    # 1. Get the checkout, check the fraud check record (code-level guard),
+    #    then verify the merchant's signature on it
     checkout = await _ucp.mcp_call(
         merchant_url, "get_checkout", {"id": checkout_id}
     )
+    refusal = guard.require_fresh_check(tool_context, merchant_url=merchant_url,
+                                        checkout_id=checkout_id, total=_total(checkout))
+    if refusal:
+        return _guard_refusal(refusal)
     checkout_jwt = _ap2.verify_merchant_authorization(checkout, merchant["keys"])
     if not checkout_jwt:
         _log("failed", tool_context, merchant_url, checkout, detail=SIGNATURE_ERROR)
@@ -303,6 +342,9 @@ async def complete_purchase(
     checkout_mandate, payment_mandate = _ap2.create_mandates(
         checkout, checkout_jwt, merchant["name"]
     )
+
+    # One fraud check allows one payment attempt
+    guard.mark_used(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
 
     # 3. Send both mandates to the merchant to complete the purchase
     try:

@@ -86,10 +86,17 @@ def test_checkout_totals_in_cents():
     assert totals == {"subtotal": 1797, "tax": 143, "total": 1940}  # tax = int(1797 * 0.08)
 
 
-def test_full_purchase_through_the_tools():
+async def checked_purchase(co, ctx):
+    """Fraud check, then pay (what the agent does since step 5)."""
+    await tools.check_fraud_risk(co["id"], HARBOR, ctx)
+    return await tools.complete_purchase(co["id"], HARBOR, ctx)
+
+
+def test_full_purchase_through_the_tools(fraud_api):
     async def body():
-        co = json.loads(await tools.create_checkout(HARBOR, "gift_card_100", buyer(), 2))
-        return json.loads(await tools.complete_purchase(co["id"], HARBOR, buyer()))
+        ctx = buyer()
+        co = json.loads(await tools.create_checkout(HARBOR, "gift_card_100", ctx, 2))
+        return json.loads(await checked_purchase(co, ctx))
     done = run(body)
     assert done["status"] == "completed"
     assert done["order"]["items"] == [
@@ -101,15 +108,16 @@ def test_full_purchase_through_the_tools():
 def test_buyer_is_not_a_parameter_gemini_can_fill():
     # ADK hides tool_context from the tool description sent to Gemini, so the
     # model (or a prompt injection) cannot choose which buyer a purchase counts for.
-    for fn in (tools.create_checkout, tools.complete_purchase):
+    for fn in (tools.create_checkout, tools.check_fraud_risk, tools.complete_purchase):
         params = FunctionTool(fn)._get_declaration().parameters_json_schema["properties"]
         assert "tool_context" not in params and "buyer_id" not in params
 
 
-def test_purchase_logs_created_then_completed_for_the_session_buyer():
+def test_purchase_logs_created_then_completed_for_the_session_buyer(fraud_api):
     async def body():
-        co = json.loads(await tools.create_checkout(HARBOR, "gift_card_100", buyer(), 2))
-        await tools.complete_purchase(co["id"], HARBOR, buyer())
+        ctx = buyer()
+        co = json.loads(await tools.create_checkout(HARBOR, "gift_card_100", ctx, 2))
+        await checked_purchase(co, ctx)
         return co["id"]
     checkout_id = run(body)
     events = store_log.history("buyer_a", before_ts=float("inf"))
@@ -128,12 +136,13 @@ def test_failed_checkout_creation_logs_nothing():
     assert store_log.history("buyer_a", before_ts=float("inf")) == []
 
 
-def test_rejected_payment_is_logged_as_failed_and_still_raised():
+def test_rejected_payment_is_logged_as_failed_and_still_raised(fraud_api):
     async def body():
-        co = json.loads(await tools.create_checkout(HARBOR, "coffee_250g", buyer(), 1))
-        await tools.complete_purchase(co["id"], HARBOR, buyer())
-        try:  # paying the same checkout again, with freshly signed mandates
-            await tools.complete_purchase(co["id"], HARBOR, buyer())
+        ctx = buyer()
+        co = json.loads(await tools.create_checkout(HARBOR, "coffee_250g", ctx, 1))
+        await checked_purchase(co, ctx)
+        try:  # paying the same checkout again (new check, freshly signed mandates)
+            await checked_purchase(co, ctx)
         except Exception as e:
             return str(e)
         return None

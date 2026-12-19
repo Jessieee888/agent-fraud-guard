@@ -4,9 +4,16 @@ The fraud check record lives in ADK session state, which Gemini can neither
 see nor change: only tool code writes it. Gemini can be talked into skipping
 check_fraud_risk, but it cannot fake a record.
 
-Step 5.4 (this part): check_fraud_risk saves a record per checkout after a
-successful check, and removes it after a failed one.
-Step 5.5: complete_purchase refuses unless the record is valid.
+check_fraud_risk saves a record per checkout after a successful check, and
+removes it after a failed one. complete_purchase calls require_fresh_check
+before anything is signed or paid, and refuses unless all of these hold:
+1. a check exists for this checkout at this store ("missing")
+2. it was not used for a payment attempt already ("used")
+3. the store's total now equals the checked total ("total_changed")
+4. the buyer created no other checkout after the check ("stale")
+(A failed check leaves no record, so it counts as "missing".)
+No time limit: with no new checkouts only time passes, which makes a buyer
+look calmer, so an older check overestimates risk (docs/decisions.md).
 """
 
 from . import store_log
@@ -24,10 +31,14 @@ def latest_checkout_ts(buyer_id: str) -> float | None:
     return rows[-1]["ts_epoch"] if rows else None
 
 
-def created_by(buyer_id: str, checkout_id: str) -> bool:
-    """Whether this buyer created this checkout (it is in their store_log)."""
+def created_entry(buyer_id: str, checkout_id: str) -> dict | None:
+    """This buyer's store_log entry for creating this checkout, or None if they did not create it.
+
+    Its "amount" is the total the store showed when the checkout was created,
+    which is what the user saw.
+    """
     rows = store_log.history(buyer_id, before_ts=float("inf"), events=("checkout_created",))
-    return any(row["checkout_id"] == checkout_id for row in rows)
+    return next((row for row in rows if row["checkout_id"] == checkout_id), None)
 
 
 def record_check(tool_context, *, merchant_url: str, checkout_id: str, total: int,
@@ -56,3 +67,29 @@ def forget_check(tool_context, *, merchant_url: str, checkout_id: str) -> None:
 
 def get_check(tool_context, *, merchant_url: str, checkout_id: str) -> dict | None:
     return tool_context.state.get(CHECKS_KEY, {}).get(_key(merchant_url, checkout_id))
+
+
+def require_fresh_check(tool_context, *, merchant_url: str, checkout_id: str,
+                        total: int) -> str | None:
+    """None if payment may go ahead, else the reason it may not (see rules above).
+
+    total: the store's total for this checkout, read just now.
+    """
+    record = get_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
+    if record is None:
+        return "missing"
+    if record["used"]:
+        return "used"
+    if total != record["total"]:
+        return "total_changed"
+    if latest_checkout_ts(tool_context.user_id) != record["latest_checkout_ts"]:
+        return "stale"
+    return None
+
+
+def mark_used(tool_context, *, merchant_url: str, checkout_id: str) -> None:
+    """One check allows one payment attempt: mark it used before paying."""
+    checks = dict(tool_context.state.get(CHECKS_KEY, {}))
+    key = _key(merchant_url, checkout_id)
+    checks[key] = {**checks[key], "used": True}
+    tool_context.state[CHECKS_KEY] = checks

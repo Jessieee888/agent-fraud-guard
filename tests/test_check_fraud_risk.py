@@ -10,40 +10,20 @@ import inspect
 import json
 from types import SimpleNamespace
 
-import httpx
 import pytest
 from store_fixtures import in_memory_stores
 
-import fraud_api.main as api_main
 from agent_payments import fraud_client, guard, tools
 from agent_payments.fraud_features import request_fields
-from fraud_api.main import app, model
+from fraud_api.main import model
 from fraud_api.schemas import Checkout
 
 HARBOR = "http://localhost:8081"
-KEY = "tool-test-key"
 
 
 def session(user_id="alice"):
     """Stand-in for ADK's ToolContext: the session's buyer and its state."""
     return SimpleNamespace(user_id=user_id, state={})
-
-
-@pytest.fixture
-def fraud_api(monkeypatch):
-    """Route fraud_client to the real API app in memory. Returns the list of sent fields."""
-    monkeypatch.setenv("FRAUD_API_URL", "http://fraud.test")
-    monkeypatch.setenv("FRAUD_API_KEY", KEY)
-    monkeypatch.setattr(api_main, "KEY_ENV", "FRAUD_API_SERVER_KEY_IN_TEST")
-    monkeypatch.setenv("FRAUD_API_SERVER_KEY_IN_TEST", KEY)
-    sent, original = [], fraud_client.score
-
-    async def score_in_memory(fields, **kwargs):
-        sent.append(fields)
-        return await original(fields, transport=httpx.ASGITransport(app=app), **kwargs)
-
-    monkeypatch.setattr(fraud_client, "score", score_in_memory)
-    return sent
 
 
 def run(body):

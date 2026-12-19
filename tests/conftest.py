@@ -1,5 +1,6 @@
 """Shared test setup."""
 
+import httpx
 import pytest
 
 
@@ -18,3 +19,35 @@ def no_real_fraud_api(monkeypatch):
     removed unless a test sets its own (fake) ones."""
     monkeypatch.delenv("FRAUD_API_URL", raising=False)
     monkeypatch.delenv("FRAUD_API_KEY", raising=False)
+
+
+TEST_FRAUD_KEY = "test-fraud-key"
+
+
+@pytest.fixture
+def fraud_api(monkeypatch):
+    """Route the agent's fraud check to the real fraud API app, run in memory.
+
+    Client and server share one process, so the server reads its key from its
+    own variable. Also gives the test buyers buyer_a and buyer_b a profile.
+    Returns the list of field dicts sent to the API.
+    """
+    import fraud_api.main as api_main
+    from agent_payments import fraud_client
+    from agent_payments.buyer_profile import PROFILES, BuyerProfile
+
+    monkeypatch.setenv("FRAUD_API_URL", "http://fraud.test")
+    monkeypatch.setenv("FRAUD_API_KEY", TEST_FRAUD_KEY)
+    monkeypatch.setattr(api_main, "KEY_ENV", "FRAUD_API_SERVER_KEY_IN_TEST")
+    monkeypatch.setenv("FRAUD_API_SERVER_KEY_IN_TEST", TEST_FRAUD_KEY)
+    for buyer in ("buyer_a", "buyer_b"):
+        monkeypatch.setitem(PROFILES, buyer, BuyerProfile("visa", "credit", "gmail.com"))
+
+    sent, original = [], fraud_client.score
+
+    async def score_in_memory(fields, **kwargs):
+        sent.append(fields)
+        return await original(fields, transport=httpx.ASGITransport(app=api_main.app), **kwargs)
+
+    monkeypatch.setattr(fraud_client, "score", score_in_memory)
+    return sent

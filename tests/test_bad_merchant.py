@@ -1,7 +1,8 @@
 """Bad merchant modes (agent_payments/merchants.py): what AP2 catches and what not.
 
 Each test runs one cheating store next to an honest one, in memory, and buys
-through the real agent tools (no Gemini).
+through the real agent tools (no Gemini), with the fraud check run first, as the
+agent does since step 5 (fraud API in memory, see conftest.fraud_api).
 """
 
 import argparse
@@ -19,6 +20,8 @@ HARBOR = "http://localhost:8081"   # honest in every test
 LANTERN = "http://localhost:8082"  # cheats in the given mode
 SIGNATURE_ERROR = tools.SIGNATURE_ERROR
 
+pytestmark = pytest.mark.usefixtures("fraud_api")
+
 
 def buyer():
     """Stand-in for ADK's ToolContext: one buyer, one fresh session state."""
@@ -26,7 +29,10 @@ def buyer():
 
 
 def buy(bad_mode, merchant_url=LANTERN, variant_id="headphones_black", quantity=1):
-    """Create a checkout and try to pay it. Returns (checkout, result, stock after)."""
+    """Create a checkout, fraud-check it and try to pay it.
+
+    Returns (checkout, result, stock after); the check's reply is in result["check"].
+    """
     async def main():
         apps = {8081: create_app(8081), 8082: create_app(8082, bad_mode=bad_mode)}
         ctx = buyer()
@@ -34,11 +40,13 @@ def buy(bad_mode, merchant_url=LANTERN, variant_id="headphones_black", quantity=
             await tools.discover_stores()
             checkout = json.loads(
                 await tools.create_checkout(merchant_url, variant_id, ctx, quantity))
+            check = json.loads(await tools.check_fraud_risk(checkout["id"], merchant_url, ctx))
             try:
                 result = json.loads(
                     await tools.complete_purchase(checkout["id"], merchant_url, ctx))
             except Exception as e:  # the store refused the payment
                 result = {"error": str(e)}
+            result["check"] = check
             stock = json.loads(await tools.search_products("headphones"))
             return checkout, result, stock
     return asyncio.run(main())
@@ -55,9 +63,9 @@ def stock_of(products, merchant_url, variant_id):
 
 # ── Caught by AP2: the agent refuses before signing anything ─────
 
-@pytest.mark.parametrize("bad_mode", ["bad_signature", "tampered_price"])
-def test_ap2_rejects_the_bad_merchant(bad_mode):
-    checkout, result, stock = buy(bad_mode)
+def test_ap2_rejects_the_bad_merchant():
+    checkout, result, stock = buy("bad_signature")
+    assert result["check"]["fraud_check"] == "done"      # the total is honest, only the signature is bad
     assert result["error"] == SIGNATURE_ERROR
     assert result["paid"] is False
     assert "do not retry" in result["next_step"].lower()
@@ -97,6 +105,7 @@ def test_store_that_failed_ap2_is_blocked_for_the_session():
         async with in_memory_stores(apps):
             await tools.discover_stores()
             first = json.loads(await tools.create_checkout(LANTERN, "headphones_black", ctx, 1))
+            await tools.check_fraud_risk(first["id"], LANTERN, ctx)
             failed = json.loads(await tools.complete_purchase(first["id"], LANTERN, ctx))
             # What Gemini did in the e2e run: a new checkout at the same store, pay again
             retry = json.loads(await tools.create_checkout(LANTERN, "headphones_black", ctx, 1))
@@ -123,26 +132,28 @@ def test_block_does_not_carry_over_to_a_new_session():
             await tools.discover_stores()
             old = buyer()
             co = json.loads(await tools.create_checkout(LANTERN, "headphones_black", old, 1))
+            await tools.check_fraud_risk(co["id"], LANTERN, old)
             await tools.complete_purchase(co["id"], LANTERN, old)
             return json.loads(await tools.create_checkout(LANTERN, "headphones_black", buyer(), 1))
     assert "error" not in asyncio.run(main())
 
 
-# ── Not caught by AP2 alone: the store changes the deal and re-signs ─────
+# ── Price changed after the user saw it: refused at the fraud check ─────
+# tampered_price: the store shows a higher total with the old signature.
+# resigned_price: the store really changes the deal and signs it again, which
+# AP2 alone cannot see. Both totals differ from the one logged when the checkout
+# was created (what the user saw), so check_fraud_risk refuses, no check record
+# is saved, and complete_purchase is refused by the guard before any signing.
 
-def test_resigned_price_is_charged_today():
-    """Documents the current gap: the user saw one total, a higher one is paid."""
-    checkout, result, _ = buy("resigned_price")
-    assert result["status"] == "completed"
-    assert total(result) == 10 * 7499 + int(10 * 7499 * 0.08)  # $809.89, not $80.98
-    assert total(checkout) == 7499 + int(7499 * 0.08)
-
-
-@pytest.mark.xfail(strict=True, reason="AP2 alone cannot see that the total changed after "
-                   "the user saw it; the step 5 guard will refuse it")
-def test_resigned_price_should_be_refused():
-    checkout, result, _ = buy("resigned_price")
-    assert "error" in result
+@pytest.mark.parametrize("bad_mode", ["tampered_price", "resigned_price"])
+def test_changed_price_is_refused_before_paying(bad_mode):
+    checkout, result, stock = buy(bad_mode)
+    assert result["check"]["fraud_check"] == "refused"
+    assert "total changed" in result["check"]["problem"]
+    assert result["fraud_check"] == "missing" and result["paid"] is False
+    assert stock_of(stock, LANTERN, "headphones_black") == 15   # nothing was sold
+    events = store_log.history("buyer_a", float("inf"))
+    assert [e["event"] for e in events] == ["checkout_created"]  # never reached payment
 
 
 # ── Switching modes ─────────────────────────────────────

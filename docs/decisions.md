@@ -916,3 +916,22 @@ from what the agent really has: amount and the card's (buyer's) history.
   enforcement is in code (step 5.5).
 - Tests never reach the real Render: `conftest.py` removes `FRAUD_API_URL` and
   `FRAUD_API_KEY` unless a test sets fake ones.
+
+## 2026-12-19: Code-level guard in complete_purchase (step 5.5)
+- `complete_purchase` refuses before contacting the store when no check record exists
+  ("missing"); otherwise it reads the checkout and calls `guard.require_fresh_check`
+  before any signature check, signing or payment. Refusal reasons, in order: "missing",
+  "used" (one check allows one payment attempt; the record is marked used right before
+  the payment is sent), "total_changed" (store total now differs from the checked total),
+  "stale" (the buyer created another checkout after the check). Each refusal returns
+  `paid: false` and a next step for the agent (re-check for missing/stale).
+- Price changed after the user saw it: `check_fraud_risk` now also compares the store's
+  total with the total logged when the checkout was created (what the user saw) and
+  refuses on any difference, saving no record. This closes the `resigned_price` gap (a
+  store that raises the price and re-signs it, which AP2 alone cannot see): previously a
+  documented strict xfail, now refused before payment. `tampered_price` is also refused
+  at this point, before AP2 would have caught its bad signature.
+- `test_bad_merchant.py`, `test_tools.py` and `test_agent_runtime.py` now run the fraud
+  check before paying (shared `fraud_api` fixture in `conftest.py`: the real API in
+  memory, profiles for the test buyers). The test that documented the re-signed price
+  being charged was replaced by one that checks it is refused.
