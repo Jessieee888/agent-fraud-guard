@@ -831,3 +831,12 @@ from what the agent really has: amount and the card's (buyer's) history.
   server checked with `scripts/check_api.py` gives identical scores and refuses a wrong key.
 - Repo visibility: recommended private until the codelab license and the Kaggle
   competition data rules are checked; Render can deploy a private repo.
+
+## 2026-12-19: First Render check, model file line endings
+- First `check_api.py` run on Render: `/health` 200 in 0.2 s, wrong key refused (401), all
+  5 sample scores identical (difference 0.0), but the model fingerprint differed.
+- Cause: the saved `model_a.txt` ends with a Windows line ending (`\r\n`) on its last line,
+  and Git (`core.autocrlf=true`) stored it with `\n`, so Render's copy was 2 bytes shorter.
+  Same content, same scores, different bytes.
+- Fix: `.gitattributes` marks `fraud_api/artifacts/model_a.txt` as `-text`, so Git stores
+  and delivers it byte for byte; the file was re-added with `git add --renormalize`.

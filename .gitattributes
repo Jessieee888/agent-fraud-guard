@@ -1,0 +1,2 @@
+# Model files must reach Render byte for byte (the API fingerprints model_a.txt).
+fraud_api/artifacts/model_a.txt -text
