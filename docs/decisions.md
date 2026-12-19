@@ -882,3 +882,19 @@ from what the agent really has: amount and the card's (buyer's) history.
   3.1.2 and 2.5.5).
 - Tests use hand-worked expected values (independent of the training code) and check every
   result against the API's request rules, including 30 random histories.
+
+## 2026-12-19: Fraud API client (step 5.3)
+- `agent_payments/fraud_client.py`: `score(fields)` posts the 8 fields to
+  `FRAUD_API_URL/predict` with `FRAUD_API_KEY` and never raises. Only a 200 reply with a
+  numeric score in 0-1, model "model_a" and the fingerprint of this repo's `model_a.txt`
+  counts as ok; everything else is "unavailable" with a short reason (never the key):
+  not configured, no answer within 90 s (total deadline, not per network step), connection
+  error, 401, 422, other HTTP errors, non-JSON, bad or missing score, other model.
+- The fingerprint check means the agent also refuses to pay if Render ever runs a model
+  that differs from the repo's (for example a forgotten redeploy).
+- One attempt per check, no automatic retry: the measured wake-up (28-37 s) fits easily
+  inside 90 s, and a retry loop would make the wait less predictable.
+- `wake()` starts one background `/health` ping (at most one at a time); its result is
+  ignored. It is wired into the first search in 5.4.
+- Tests use the real API app in memory (right key, wrong key, refused fields), scripted
+  fakes (errors, strange replies, slow and late answers) and a closed local port (API off).
