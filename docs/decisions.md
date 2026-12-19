@@ -898,3 +898,21 @@ from what the agent really has: amount and the card's (buyer's) history.
   ignored. It is wired into the first search in 5.4.
 - Tests use the real API app in memory (right key, wrong key, refused fields), scripted
   fakes (errors, strange replies, slow and late answers) and a closed local port (API off).
+
+## 2026-12-19: check_fraud_risk tool (step 5.4)
+- Gemini passes only `checkout_id` and `merchant_url`. The tool reads the checkout from the
+  store (`get_checkout`) and takes the total from it, so no amount ever comes from Gemini.
+- The tool refuses ("unavailable", nothing sent to the API) when: the store is blocked
+  (AP2 failure earlier), the checkout was not created by this session's buyer (not in
+  their store_log), the store cannot return the checkout, or the buyer has no profile.
+- After a successful check, `guard.record_check` saves in ADK session state: store,
+  checkout, store total, score, model fingerprint, the buyer's latest checkout time when
+  the history was read, and `used: False`. A failed check removes any earlier record for
+  that checkout (fail-closed: an old "pass" never survives a failed re-check).
+- `search_products` calls `fraud_client.wake()` to start waking Render.
+- Agent instructions: announce the check (can take up to a minute), call it after
+  create_checkout, do not pay when it is unavailable, re-check when complete_purchase
+  says the check is missing or out of date. These are for a smooth conversation only;
+  enforcement is in code (step 5.5).
+- Tests never reach the real Render: `conftest.py` removes `FRAUD_API_URL` and
+  `FRAUD_API_KEY` unless a test sets fake ones.

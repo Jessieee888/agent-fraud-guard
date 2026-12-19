@@ -8,7 +8,9 @@ import json
 
 from google.adk.tools import ToolContext
 
-from . import store_log
+from . import fraud_client, guard, store_log
+from .buyer_profile import UnknownBuyer
+from .fraud_features import request_fields
 from .ucp_client import UCPClient
 from .ap2_handler import AP2Handler
 
@@ -58,6 +60,11 @@ def _blocked_error(merchant_url: str) -> str:
     })
 
 
+def _total(checkout: dict) -> int:
+    """The checkout's total in cents, tax included (what would be charged)."""
+    return next(t["amount"] for t in checkout["totals"] if t["type"] == "total")
+
+
 def _log(event: str, tool_context: ToolContext, merchant_url: str,
          checkout: dict, detail: str | None = None) -> None:
     """Record a checkout event for the session's buyer (see store_log.py).
@@ -74,7 +81,7 @@ def _log(event: str, tool_context: ToolContext, merchant_url: str,
         variant_id=line["item"]["id"],
         product=line["item"]["title"],
         quantity=line["quantity"],
-        amount=next(t["amount"] for t in checkout["totals"] if t["type"] == "total"),
+        amount=_total(checkout),
         detail=detail,
     )
 
@@ -114,6 +121,7 @@ async def search_products(query: str = "") -> str:
     the exact thing you buy (a color, size, storage option...), with its id,
     options, price in cents (1999 = $19.99) and stock.
     """
+    fraud_client.wake()   # start waking the fraud API (Render) while the user shops
     all_products = {}
     for url in _ucp.merchants:
         result = await _ucp.mcp_call(
@@ -194,6 +202,67 @@ async def create_checkout(
         return _error(e)  # no checkout was created, so nothing is logged
     _log("checkout_created", tool_context, merchant_url, result)
     return json.dumps(result, indent=2)
+
+
+FRAUD_UNAVAILABLE_STEP = (
+    "The fraud check could not be completed, so this purchase cannot go ahead. "
+    "Nothing was paid. Tell the user plainly and suggest trying again in a minute.")
+
+
+def _fraud_unavailable(problem: str) -> str:
+    return json.dumps({"fraud_check": "unavailable", "problem": problem, "paid": False,
+                       "next_step": FRAUD_UNAVAILABLE_STEP})
+
+
+async def check_fraud_risk(
+    checkout_id: str, merchant_url: str, tool_context: ToolContext
+) -> str:
+    """Check the fraud risk of a checkout. Required before complete_purchase.
+
+    Can take up to a minute if the fraud service was idle: tell the user you are
+    running a quick fraud check first. Nothing is paid by this tool.
+
+    Args:
+        checkout_id: The checkout id from create_checkout.
+        merchant_url: The store URL of that checkout.
+    """
+    if _is_blocked(tool_context, merchant_url):
+        return _blocked_error(merchant_url)
+    buyer_id = tool_context.user_id
+    if not guard.created_by(buyer_id, checkout_id):
+        return _fraud_unavailable("this checkout was not created by this buyer")
+
+    # The amount comes from the store, never from a value Gemini passes.
+    try:
+        checkout = await _ucp.mcp_call(merchant_url, "get_checkout", {"id": checkout_id})
+        total = _total(checkout)
+    except Exception as e:
+        guard.forget_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
+        return _fraud_unavailable(f"could not read the checkout from the store ({e})")
+
+    # Read the history once: the fields and "latest checkout" come from the same moment.
+    latest_ts = guard.latest_checkout_ts(buyer_id)
+    try:
+        fields = request_fields(buyer_id, checkout_id, total)
+    except (UnknownBuyer, ValueError) as e:
+        guard.forget_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
+        return _fraud_unavailable(str(e))
+
+    result = await fraud_client.score(fields)
+    if not result.ok:
+        guard.forget_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
+        return _fraud_unavailable(result.problem)
+
+    guard.record_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id,
+                       total=total, score=result.score, model_sha=result.model_sha,
+                       latest_ts=latest_ts)
+    return json.dumps({
+        "fraud_check": "done",
+        "checkout_id": checkout_id,
+        "risk_score": round(result.score, 4),
+        "next_step": "Tell the user the item, quantity, store and total, and ask them "
+                     "to confirm the purchase.",
+    })
 
 
 async def complete_purchase(

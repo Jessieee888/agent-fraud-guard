@@ -11,6 +11,7 @@ from agent_payments.tools import (
     search_products,
     get_product_detail,
     create_checkout,
+    check_fraud_risk,
     complete_purchase,
 )
 
@@ -43,6 +44,7 @@ using UCP (Universal Commerce Protocol) and AP2 (Agent Payments).
 - search_products: Search products across all stores
 - get_product_detail: Get full details of one product at one store
 - create_checkout: Start a checkout for one product variant
+- check_fraud_risk: Fraud check of a checkout, required before payment
 - complete_purchase: Finalize with AP2 mandate signing
 
 **Rules:**
@@ -52,18 +54,26 @@ using UCP (Universal Commerce Protocol) and AP2 (Agent Payments).
 - Products come in variants (color, size, storage...). Checkout needs a
   variant id. If the user has not chosen a variant, ask which one
 - Buy only the exact variant and quantity the user asked for
+- After create_checkout, call check_fraud_risk for that checkout. First tell the
+  user you are running a quick fraud check, which can take up to a minute
+- If the fraud check is unavailable, do not call complete_purchase: tell the user
+  the purchase cannot go ahead right now and nothing was paid
+- If complete_purchase says the fraud check is missing or out of date, call
+  check_fraud_risk for that checkout again, then complete_purchase once more
 - Before completing a purchase, tell the user the item, quantity, store and total
 - Keep responses concise: summarize and suggest next steps
 - Prices from tools are in cents (1999 = $19.99)
 - Never invent data: only state what tools return
 - If a tool returns an error, tell the user plainly what happened and whether
-  anything was paid. Never retry a purchase on your own
+  anything was paid. Never retry a purchase on your own (the only exception is
+  the fraud re-check case above)
 """,
     tools=[
         discover_stores,
         search_products,
         get_product_detail,
         create_checkout,
+        check_fraud_risk,
         FunctionTool(complete_purchase, require_confirmation=True),
     ],
 )

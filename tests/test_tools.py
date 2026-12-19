@@ -36,7 +36,7 @@ def run(body, discover=True):
 def test_agent_exposes_the_shopping_tools():
     names = {getattr(t, "name", None) or t.__name__ for t in root_agent.tools}
     assert names == {"discover_stores", "search_products", "get_product_detail",
-                     "create_checkout", "complete_purchase"}
+                     "create_checkout", "check_fraud_risk", "complete_purchase"}
     assert root_agent.name == "shopagent"
 
 
