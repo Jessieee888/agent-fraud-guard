@@ -88,7 +88,7 @@ Update the checkboxes as steps finish. Do one step per session.
 - [x] 1. Setup: folder, codelab files, dependencies, AI Studio key, Kaggle data
 - [x] 2. E-commerce mock store and buyer log, flow working without fraud check
 - [x] 3. Model A (explore, features, split, baseline, boosting, evaluation)
-- [ ] 4. FastAPI with Model A, deploy to Render, score parity test
+- [x] 4. FastAPI with Model A, deploy to Render, score parity test
 - [ ] 5. `check_fraud_risk`, `fraud_client`, `guard`, fail-closed
 - [ ] 6. Decision tiers and cost-based thresholds
 - [ ] 7. Prompt-injection defenses and attack scenarios
@@ -118,7 +118,7 @@ Cut line if time runs short: steps 1 to 6, 8 and 11 are required, plus the rules
 - Injection defenses are tested against a finite attack set and are not a proof of safety.
 - Card network, card type and email domain in the demo come from mock buyer profiles that we set, so the model's reaction to them is staged. The AP2 payment itself is the codelab's "Demo card", not linked to the profile.
 - Email domain can penalize privacy-minded real buyers (for example, private email providers); its gain is mostly on rows with incomplete card data.
-- Render free tier sleeps after about 15 minutes idle (about 1 minute to wake). Wake it before demos.
+- Render free tier sleeps after about 15 minutes idle (measured wake-up 28 to 37 s). Wake it before demos.
 - UCP client and AP2 handler come from Google's codelab. Credit it and check its license before making the repo public.
 
 ## 10. Commands

@@ -840,3 +840,31 @@ from what the agent really has: amount and the card's (buyer's) history.
   Same content, same scores, different bytes.
 - Fix: `.gitattributes` marks `fraud_api/artifacts/model_a.txt` as `-text`, so Git stores
   and delivers it byte for byte; the file was re-added with `git add --renormalize`.
+
+## 2026-12-19: Render check passed, wake-up timed (step 4 done)
+- After the byte-exact model file was deployed, `scripts/check_api.py` against Render:
+  `/health` 200, wrong key refused (401), all 5 samples identical to the saved scores
+  (difference 0.0), model fingerprint equal to the local file. Requests take about 0.13 s
+  when awake.
+- Wake-up after 17-24 idle minutes (3 runs of `--wake-only`): 37.4 s, 32.4 s, 27.7 s. The
+  agent's 90 s timeout keeps a wide margin, so it stays at 90 s.
+
+## 2026-12-19: Step 5 design choices (agreed before building)
+- History for the velocity features = every checkout the buyer created earlier (each is a
+  purchase attempt), paid or not, so a bot whose attempts are held or blocked still has a
+  busy history. Amounts are converted from cents to dollars (the model learned dollars).
+- Unknown buyer (not in `buyer_profile.py`): the check is refused, so no payment. Sending
+  "missing" card and email values would hide a misconfiguration (16.0% of IEEE-CIS rows
+  have no email domain and 0.3% no card network or type, so "missing" is a learned value,
+  but in the demo it would only mean a setup mistake).
+- Guard rules in `complete_purchase` (code, in session state Gemini cannot see or edit):
+  a check exists for this checkout and store; it succeeded (not "unavailable"); the store's
+  total equals the checked total; the buyer created no other checkout after the check
+  (otherwise re-check, so every payment uses a score that saw the latest history); one
+  check pays once. No time limit: with no new checkouts, only time passes, which makes
+  a buyer look calmer (longer gaps, emptier windows), so an older check overestimates risk.
+- Render wake-up: `fraud_client` sends a background `/health` ping on the user's first
+  search; the agent tells the user the check can take up to a minute; on failure after
+  90 s it stops before payment with a clear message.
+- Allow / ask / hold / block are not part of step 5 (step 6): in step 5 any successful
+  check permits payment.
