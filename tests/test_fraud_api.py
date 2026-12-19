@@ -1,0 +1,184 @@
+"""Tests for the fraud API (step 4): key, validation, category mapping, parity.
+
+Uses the real saved Model A (fraud_api/artifacts/). The parity test with the
+5 real samples is skipped when data/artifacts/samples_a.json is absent
+(fresh clone: data/ is git-ignored).
+"""
+
+import json
+import re
+from importlib.metadata import version
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from fraud_api.main import KEY_ENV, app, model
+from training.features import CATEGORY_COLUMNS
+
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLES = ROOT / "data" / "artifacts" / "samples_a.json"
+KEY = "test-key-123"
+GOOD = {"amount": 120.0, "count_1h": 2, "count_24h": 5, "secs_since_prev": 600.0,
+        "mean_prev_amount": 40.0, "card_network": "visa", "card_type": "credit",
+        "email_domain": "gmail.com"}
+FIRST_PURCHASE = {**GOOD, "count_1h": 0, "count_24h": 0, "secs_since_prev": None,
+                  "mean_prev_amount": None}
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv(KEY_ENV, KEY)
+    return TestClient(app)
+
+
+def predict(client, body, key=KEY):
+    headers = {} if key is None else {"X-API-Key": key}
+    return client.post("/predict", json=body, headers=headers)
+
+
+# --- key ---------------------------------------------------------------------
+
+def test_health_needs_no_key_and_says_little(client):
+    r = client.get("/health")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok", "model": "model_a"}
+
+
+def test_predict_with_key(client):
+    r = predict(client, GOOD)
+    assert r.status_code == 200
+    body = r.json()
+    assert 0 <= body["score"] <= 1
+    assert body["model"] == "model_a" and body["model_sha"] == model.sha
+
+
+@pytest.mark.parametrize("key", [None, "", "wrong", KEY + "x", b"t\xebst"])   # last: non-ASCII bytes
+def test_missing_or_wrong_key_refused(client, key):
+    assert predict(client, GOOD, key=key).status_code == 401
+
+
+def test_server_without_key_refuses_everything(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    r = predict(TestClient(app), GOOD)
+    assert r.status_code == 503
+
+
+def test_wrong_key_refused_before_body_is_checked(client):
+    assert predict(client, {"amount": -1}, key="wrong").status_code == 401
+
+
+def test_docs_are_hidden(client):
+    for path in ["/docs", "/redoc", "/openapi.json"]:
+        assert client.get(path).status_code == 404
+
+
+# --- validation ----------------------------------------------------------------
+
+@pytest.mark.parametrize("change", [
+    {"amount": 0}, {"amount": -5}, {"amount": 100_001}, {"amount": "120"},
+    {"count_1h": -1}, {"count_1h": 1.5}, {"count_1h": True}, {"count_24h": 10_001},
+    {"count_1h": 6},                                      # more in 1 h than in 24 h
+    {"secs_since_prev": 0}, {"mean_prev_amount": 0},
+    {"mean_prev_amount": None},                           # half a history
+    {"count_1h": 0},                                      # previous purchase 10 min ago but 0 in last hour
+    {"secs_since_prev": 7200.0},                          # 2 h ago but count_1h = 2
+    {"card_network": "x" * 101},
+    {"extra_field": 1},
+])
+def test_invalid_input_refused(client, change):
+    assert predict(client, {**GOOD, **change}).status_code == 422
+
+
+def test_every_field_is_required(client):
+    for field in GOOD:
+        body = {k: v for k, v in GOOD.items() if k != field}
+        assert predict(client, body).status_code == 422, field
+
+
+def test_first_purchase_accepted_and_needs_zero_counts(client):
+    assert predict(client, FIRST_PURCHASE).status_code == 200
+    assert predict(client, {**FIRST_PURCHASE, "count_24h": 1}).status_code == 422
+
+
+def test_amount_as_whole_number_is_fine(client):
+    assert predict(client, {**GOOD, "amount": 120}).json()["score"] == predict(client, GOOD).json()["score"]
+
+
+# --- features built like training ------------------------------------------------
+
+def checkout(body):
+    from fraud_api.schemas import Checkout
+    return Checkout(**body)
+
+
+def test_computed_features():
+    row = model.build_features(checkout(GOOD)).iloc[0]
+    assert row["log_amount"] == np.log1p(120.0)
+    assert row["amount_ratio"] == 3.0
+    assert row["is_new_card"] == 0
+    first = model.build_features(checkout(FIRST_PURCHASE)).iloc[0]
+    assert first["is_new_card"] == 1
+    assert np.isnan(first["amount_ratio"]) and np.isnan(first["secs_since_prev"])
+
+
+def test_category_mapping_like_training():
+    row = model.build_features(checkout({**GOOD, "card_network": " Visa ", "card_type": None,
+                                         "email_domain": "newmail.example"})).iloc[0]
+    assert row["card_network"] == "visa"           # trimmed and lowercased
+    assert row["card_type"] == "missing"           # null -> missing
+    assert row["email_domain"] == "other"          # unknown domain -> other
+    empty = model.build_features(checkout({**GOOD, "email_domain": "  "})).iloc[0]
+    assert empty["email_domain"] == "missing"      # empty text -> missing
+    unknown = model.build_features(checkout({**GOOD, "card_network": "jcb"})).iloc[0]
+    assert pd.isna(unknown["card_network"])        # never seen in train -> empty, like training
+
+
+def test_category_columns_carry_saved_categories():
+    row = model.build_features(checkout(GOOD))
+    for col in CATEGORY_COLUMNS:
+        assert list(row[col].cat.categories) == model.categories[col]
+
+
+def test_unknown_card_network_still_scores(client):
+    assert predict(client, {**GOOD, "card_network": "jcb"}).status_code == 200
+
+
+# --- pinned versions (CLAUDE.md rule 9) -----------------------------------------
+
+def test_requirements_match_training_environment():
+    lines = (ROOT / "fraud_api" / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    pins = dict(re.fullmatch(r"([A-Za-z0-9_.-]+)==(\S+)", line).groups()
+                for line in lines if line.strip() and not line.startswith("#"))
+    assert {"lightgbm", "numpy", "pandas", "scipy", "fastapi", "pydantic", "uvicorn"} <= set(pins)
+    for name, pinned in pins.items():
+        assert version(name) == pinned, name
+    metadata = json.loads((ROOT / "fraud_api" / "artifacts" / "metadata.json").read_text())
+    for name in ["lightgbm", "numpy", "pandas"]:
+        assert pins[name] == metadata["libraries"][name], name
+
+
+# --- parity with the saved model -------------------------------------------------
+
+def sample_to_request(features):
+    """The 8 fields the agent sends, from a saved 11-feature sample."""
+    return {k: features[k] for k in ["amount", "count_1h", "count_24h", "secs_since_prev",
+                                     "mean_prev_amount", *CATEGORY_COLUMNS]} | {
+        "count_1h": int(features["count_1h"]), "count_24h": int(features["count_24h"])}
+
+
+@pytest.mark.skipif(not SAMPLES.exists(), reason="real samples are local only (data/ is git-ignored)")
+def test_parity_on_saved_samples(client):
+    samples = json.loads(SAMPLES.read_text(encoding="utf-8"))
+    assert len(samples) == 5
+    for s in samples:
+        f = s["features"]
+        assert all(f[col] is not None for col in CATEGORY_COLUMNS)   # null would mean "unknown", not sendable
+        body = predict(client, sample_to_request(f)).json()
+        assert abs(body["score"] - s["expected_score"]) <= 1e-9
+        row = model.build_features(checkout(sample_to_request(f))).iloc[0]
+        for col in ["log_amount", "amount_ratio", "is_new_card"]:   # computed by the API
+            assert row[col] == pytest.approx(f[col], rel=0, abs=1e-12) or (
+                np.isnan(row[col]) and f[col] is None), col

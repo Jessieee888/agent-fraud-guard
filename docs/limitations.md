@@ -45,3 +45,9 @@ Tried and not used (details in `docs/decisions.md`):
 Card network, card type and email domain in the demo come from mock buyer profiles that we
 set, so the model's reaction to them is staged. Email domain can penalize privacy-minded
 real buyers.
+
+## Fraud API
+- No rate limiting: Render's free tier has none built in. The API key is the only gate, so
+  the key and the service URL must not be shared.
+- Render's free tier sleeps after about 15 idle minutes; the first request then waits for
+  it to wake (the agent's 90 s timeout covers this). Wake it before a demo.

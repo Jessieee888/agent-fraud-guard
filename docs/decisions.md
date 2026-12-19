@@ -796,3 +796,38 @@ from what the agent really has: amount and the card's (buyer's) history.
   difference 0.0); samples reproduce from the files. `metadata.json` records commit
   e307548 with uncommitted changes (the save code was not yet committed when it ran).
   The full notebook rerun reproduced every earlier number.
+
+## 2026-12-19: Fraud API design (step 4, local part)
+- Request: the agent sends 8 fields (amount, count_1h, count_24h, secs_since_prev,
+  mean_prev_amount, card_network, card_type, email_domain). The API computes log_amount,
+  amount_ratio and is_new_card itself, so they cannot contradict the fields they come from.
+  The agent computes the history fields with the training velocity function (step 5).
+  Sending the full purchase history instead was rejected: the parity samples are feature
+  rows, and it would put more buyer data on the wire.
+- Validation (all 8 fields required, strict types, no extra fields; refused requests get
+  422 and the agent stops): amount above 0 and at most 100,000 (training maximum about
+  32,000); counts are whole numbers 0 to 10,000 with count_24h at least count_1h;
+  secs_since_prev and mean_prev_amount above 0, both null for a first purchase (then both
+  counts 0); count_1h above 0 exactly when the previous purchase was at most 1 hour ago,
+  same for 24 hours. These rules were checked on all 590,540 IEEE-CIS rows: every row passes.
+- Categories: text is trimmed and lowercased (training values are already lowercase), then
+  mapped with the training function `category_features`: empty or null -> "missing",
+  unknown email domain -> "other", unknown card network or type -> empty (unknown to the
+  model).
+- Security: `X-API-Key` header compared in constant time with `FRAUD_API_KEY`; a missing or
+  wrong key gives 401; a server with no key configured refuses every request (503,
+  fail-closed). `/health` needs no key and returns only status and model name. `/docs`,
+  `/redoc` and `/openapi.json` are switched off. No rate limiting (not available on the
+  free tier without extra code; listed as a limitation).
+- Response: score, model name and `model_sha` (first 12 characters of the SHA-256 of
+  `model_a.txt`), so a check can prove the deployed file is the saved one. Tiers and
+  reasons come in steps 6 and 8.
+- `fraud_api/requirements.txt` pins lightgbm 4.7.0, numpy 2.5.5, pandas 3.1.2, scipy
+  1.18.1, narwhals 2.31.0, fastapi 0.168.0, uvicorn 0.56.0, pydantic 2.12.5 (the training
+  environment's versions; a test checks they match). The API imports
+  `training/features.py` for the category mapping (numpy and pandas only).
+- Local checks: tests pass (204 passed, 1 xfailed); a clean environment with only
+  `requirements.txt` gives identical scores on the 5 samples (difference 0.0); a local
+  server checked with `scripts/check_api.py` gives identical scores and refuses a wrong key.
+- Repo visibility: recommended private until the codelab license and the Kaggle
+  competition data rules are checked; Render can deploy a private repo.

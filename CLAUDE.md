@@ -133,5 +133,7 @@ Confirmed (run from the repo root):
 | Start the mock stores (ports 8081, 8082) | `uv run python -m agent_payments.merchants` |
 | Start with one store cheating (testing) | `uv run python -m agent_payments.merchants --bad 8082:bad_signature` (modes: `bad_signature`, `tampered_price`, `resigned_price`) |
 | Run tests | `uv run pytest` |
+| Run the fraud API locally (port 8000) | set `FRAUD_API_KEY`, then `uv run uvicorn fraud_api.main:app --port 8000` |
+| Check a running API against the 5 local samples | `uv run python scripts/check_api.py --url <base URL>` (add `--wake-only` to time `/health`) |
 
 Agent: `.env` goes in `agent_payments/` (ADK searches there, then parent folders). Optional `AGENT_MODEL=<model>` in `.env` picks the Gemini model (default `gemini-3.8-flash`); each model has its own free daily quota. The agent was driven programmatically with ADK's `InMemoryRunner` in the smoke test; `adk web` / `adk run` are not yet confirmed here.

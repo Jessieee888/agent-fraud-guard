@@ -1,0 +1,11 @@
+# Fraud API on Render. Exact versions; the model libraries match training
+# (fraud_api/artifacts/metadata.json and uv.lock, CLAUDE.md rule 9).
+# tests/test_fraud_api.py checks these against the training environment.
+lightgbm==4.7.0
+numpy==2.5.5
+pandas==3.1.2
+scipy==1.18.1
+narwhals==2.31.0
+fastapi==0.168.0
+uvicorn==0.56.0
+pydantic==2.12.5
