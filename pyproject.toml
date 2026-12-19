@@ -10,6 +10,8 @@ dependencies = [
     "httpx",
     "ucp-sdk==0.5.0",  # 20260825.x changed module layout; codelab imports need 0.5.0
     "ap2 @ git+https://github.com/google-agentic-commerce/AP2.git@main",
+    "pandas>=3.1.2",
+    "numpy>=2.4.6",
 ]
 
 [dependency-groups]

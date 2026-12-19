@@ -30,6 +30,9 @@ dependencies = [
     { name = "fastapi" },
     { name = "google-adk" },
     { name = "httpx" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "pandas" },
     { name = "ucp-sdk" },
     { name = "uvicorn" },
 ]
@@ -59,6 +62,8 @@ requires-dist = [
     { name = "fastapi" },
     { name = "google-adk" },
     { name = "httpx" },
+    { name = "numpy", specifier = ">=2.4.6" },
+    { name = "pandas", specifier = ">=3.1.2" },
     { name = "ucp-sdk", specifier = "==0.5.0" },
     { name = "uvicorn" },
 ]

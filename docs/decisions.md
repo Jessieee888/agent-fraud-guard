@@ -868,3 +868,17 @@ from what the agent really has: amount and the card's (buyer's) history.
   90 s it stops before payment with a clear message.
 - Allow / ask / hold / block are not part of step 5 (step 6): in step 5 any successful
   check permits payment.
+
+## 2026-12-19: Request fields from the buyer's history (step 5.2)
+- `agent_payments/fraud_features.py` builds the 8 API fields with the training function
+  `velocity_features` on "earlier checkouts + this checkout". History = this buyer's
+  `checkout_created` events before the check, except the checkout being checked;
+  completed/failed events are not counted again. Amounts: cents / 100 = dollars.
+- Whole seconds: the training function needs whole seconds (like TransactionDT). Earlier
+  checkouts keep their second (rounded down) and the check time is rounded up to the next
+  whole second, so a checkout created in the same second as the check still counts.
+  Side effect: `secs_since_prev` can be up to 1 s longer than the exact gap (negligible).
+- `pandas` and `numpy` added to the agent's main dependencies (same locked versions,
+  3.1.2 and 2.5.5).
+- Tests use hand-worked expected values (independent of the training code) and check every
+  result against the API's request rules, including 30 random histories.
