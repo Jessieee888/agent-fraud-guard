@@ -9,7 +9,9 @@ import json
 from google.adk.tools import ToolContext
 from pydantic import BaseModel
 
-from . import fraud_client, guard, store_log
+from fraud_api.decision import strictest
+
+from . import fraud_client, guard, rules, store_log
 from .buyer_profile import UnknownBuyer
 from .fraud_features import request_fields
 from .ucp_client import UCPClient
@@ -66,6 +68,12 @@ def _total(checkout: dict) -> int:
     return next(t["amount"] for t in checkout["totals"] if t["type"] == "total")
 
 
+def _items(checkout: dict) -> list[dict]:
+    """The checkout's lines as [{"variant_id", "product", "quantity"}] (from the store)."""
+    return [{"variant_id": line["item"]["id"], "product": line["item"]["title"],
+             "quantity": line["quantity"]} for line in checkout["line_items"]]
+
+
 def _log(event: str, tool_context: ToolContext, merchant_url: str,
          checkout: dict, detail: str | None = None) -> None:
     """Record a checkout event for the session's buyer (see store_log.py).
@@ -78,8 +86,7 @@ def _log(event: str, tool_context: ToolContext, merchant_url: str,
         buyer_id=tool_context.user_id,
         merchant_url=merchant_url,
         checkout_id=checkout["id"],
-        items=[{"variant_id": line["item"]["id"], "product": line["item"]["title"],
-                "quantity": line["quantity"]} for line in checkout["line_items"]],
+        items=_items(checkout),
         amount=_total(checkout),
         detail=detail,
     )
@@ -266,7 +273,11 @@ async def check_fraud_risk(
     if _is_blocked(tool_context, merchant_url):
         return _blocked_error(merchant_url)
     buyer_id = tool_context.user_id
-    created = guard.created_entry(buyer_id, checkout_id)
+    try:
+        created = guard.created_entry(buyer_id, checkout_id)
+    except ValueError as e:   # unreadable purchase log: never read as "no history"
+        guard.forget_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
+        return _fraud_unavailable(f"purchase history could not be read ({e})")
     if created is None:
         return _fraud_unavailable("this checkout was not created by this buyer")
 
@@ -288,26 +299,36 @@ async def check_fraud_risk(
                          "so nothing was paid. Do not retry this checkout.",
         })
 
-    # Read the history once: the fields and "latest checkout" come from the same moment.
-    latest_ts = guard.latest_checkout_ts(buyer_id)
+    # Read the history once: the fields, the rules and "latest checkout" use the same moment.
+    now = store_log._now()
     try:
-        fields = request_fields(buyer_id, checkout_id, total)
-    except (UnknownBuyer, ValueError) as e:
+        latest_ts = guard.latest_checkout_ts(buyer_id)
+        # Rules first (local), from the store's items, never from Gemini (step 6.3)
+        rule_hits = rules.check_rules(buyer_id, checkout_id, _items(checkout), now)
+        fields = request_fields(buyer_id, checkout_id, total, now=now)
+    except (UnknownBuyer, ValueError, KeyError, TypeError) as e:
         guard.forget_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
         return _fraud_unavailable(str(e))
 
+    # The model is asked even if a rule already says hold: the record keeps both.
     result = await fraud_client.score(fields)
     if not result.ok:
         guard.forget_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
         return _fraud_unavailable(result.problem)
 
+    action = strictest([result.action] + [hit.action for hit in rule_hits])
+    hits = [hit.as_dict() for hit in rule_hits]
     guard.record_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id,
                        total=total, score=result.score, model_sha=result.model_sha,
-                       latest_ts=latest_ts)
+                       latest_ts=latest_ts, action=action, api_action=result.action,
+                       rule_hits=hits)
     return json.dumps({
         "fraud_check": "done",
         "checkout_id": checkout_id,
         "risk_score": round(result.score, 4),
+        "action": action,
+        "model_action": result.action,
+        "rule_hits": hits,
         "next_step": "Tell the user every item with its quantity, the store and the "
                      "total, and ask them to confirm the purchase.",
     })

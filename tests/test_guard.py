@@ -174,7 +174,8 @@ def test_changed_total_is_refused():
         guard.record_check(ctx, merchant_url=HARBOR, checkout_id=co,
                            total=record["total"] - 1, score=record["score"],
                            model_sha=record["model_sha"],
-                           latest_ts=record["latest_checkout_ts"])
+                           latest_ts=record["latest_checkout_ts"], action=record["action"],
+                           api_action=record["api_action"], rule_hits=record["rule_hits"])
         return await pay(ctx, co)
 
     result = run(body)

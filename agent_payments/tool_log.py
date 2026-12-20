@@ -24,7 +24,8 @@ from pathlib import Path
 
 _DEFAULT_PATH = Path(__file__).resolve().parent.parent / "logs" / "tool_calls.jsonl"
 MAX_TEXT = 200
-SUMMARY_KEYS = ("status", "fraud_check", "risk_score", "paid", "error", "problem", "id")
+SUMMARY_KEYS = ("status", "fraud_check", "risk_score", "action", "model_action", "rule_hits",
+                "paid", "error", "problem", "id")
 
 _started: dict[str, float] = {}   # function call id -> start time (perf counter)
 

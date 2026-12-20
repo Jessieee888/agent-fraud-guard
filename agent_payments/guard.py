@@ -42,15 +42,18 @@ def created_entry(buyer_id: str, checkout_id: str) -> dict | None:
 
 
 def record_check(tool_context, *, merchant_url: str, checkout_id: str, total: int,
-                 score: float, model_sha: str, latest_ts: float | None) -> dict:
+                 score: float, model_sha: str, latest_ts: float | None,
+                 action: str, api_action: str, rule_hits: list[dict]) -> dict:
     """Save a successful check for this checkout, replacing any earlier one.
 
     latest_ts: the buyer's latest created checkout when the history was read
     (step 5.5 refuses payment if a newer checkout appears afterwards).
+    action: the final action (strictest of api_action and the rule hits, step 6.3).
     Assigns a new dict: ADK saves state changes made by assignment.
     """
     record = {"merchant_url": merchant_url, "checkout_id": checkout_id, "total": total,
               "score": score, "model_sha": model_sha, "latest_checkout_ts": latest_ts,
+              "action": action, "api_action": api_action, "rule_hits": list(rule_hits),
               "checked_at": store_log._now(), "used": False}
     checks = dict(tool_context.state.get(CHECKS_KEY, {}))
     checks[_key(merchant_url, checkout_id)] = record

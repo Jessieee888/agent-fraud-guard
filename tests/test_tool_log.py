@@ -99,3 +99,14 @@ def test_no_api_key_in_the_log(fraud_api, tool_call_log):
 
     asyncio.run(main())
     assert TEST_FRAUD_KEY not in tool_call_log.read_text(encoding="utf-8")
+
+
+def test_summary_keeps_the_decision():
+    reply = json.dumps({"fraud_check": "done", "risk_score": 0.07, "action": "confirm",
+                        "model_action": "confirm", "checkout_id": "chk_1", "next_step": "...",
+                        "rule_hits": [{"rule": "large_quantity", "action": "confirm",
+                                       "reason": "11 x Mug in one order."}]})
+    s = tool_log.summarize(reply)
+    assert s["action"] == "confirm" and s["model_action"] == "confirm"
+    assert s["rule_hits"][0]["rule"] == "large_quantity"
+    assert "next_step" not in s

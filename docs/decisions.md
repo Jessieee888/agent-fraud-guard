@@ -1087,3 +1087,29 @@ from what the agent really has: amount and the card's (buyer's) history.
   3; the next checkout sees it as 1 earlier purchase (count_1h 1); 14 kinds of bad cart
   are refused before the store; an unknown item fails the whole cart; tampered and
   re-signed prices on a cart are refused; the ADK path with a valid and a broken item.
+- Real run (real Gemini and Render): "black headphones and 2 black phone cases from Harbor
+  Goods" gave one `create_checkout` with both items, one diary row with both items and
+  total 11444 cents ($105.97 + 8% tax), one fraud check (score 0.0674, 0.45 s), one
+  confirmation, and one completed payment. The API's action for 0.0674 is confirm; the
+  agent does not act on actions yet (step 6.4), so it paid after the normal y/n.
+
+## 2026-12-21: Deterministic rules (step 6.3)
+- `agent_payments/rules.py`, one constant per number: duplicate (exactly the same cart,
+  same variants and quantities in any order, already paid in the last 10 minutes) ->
+  confirm; rapid repeats (10 paid purchases in the last hour already) -> hold; large
+  quantity (more than 10 of one item) -> confirm. "Paid" = a `completed` row; unpaid and
+  failed checkouts are ignored by the rules. Only rows strictly before the check time count.
+- Duplicate = the exact cart only (her choice): a loop, retry or injection repeats the same
+  order; matching any single line would also question real buyers who add one forgotten item.
+- In `check_fraud_risk`: the rules run first on the store's line items (never on anything
+  Gemini passes; the tool has no items parameter), with the same check time as the model's
+  history fields. The model is still asked when a rule already says hold, so the record and
+  the logs keep both. Final action = strictest of the API action and the rule actions.
+  The check record (session state) stores `action`, `api_action` and `rule_hits`; the tool
+  reply and the tool-call log show them. The agent does not act on the action yet (6.4).
+- An unreadable purchase log now gives a clean "unavailable" reply in `check_fraud_risk`
+  (it used to raise from `guard.created_entry`; nothing was paid either way).
+- Tests (`tests/test_rules.py`, 27): each rule at its edge (599 s vs 600 s, 9 vs 10 paid,
+  3599 s vs 3600 s, 10 vs 11 items), exact-cart matching in any line order, unpaid rows and
+  other buyers ignored, several hits at once, a rule beating a softer API action, a
+  stricter API action beating a rule, a broken log failing closed before the model is asked.
