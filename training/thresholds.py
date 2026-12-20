@@ -14,14 +14,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from fraud_api.decision import THRESHOLDS_FILE, check_tiers
 from training.evaluate import _check
 
 MISS_COST = 1.0
 FALSE_FLAG_COST = 0.1           # a real buyer held for review (plan default)
 CONFIRM_FALSE_FLAG_COST = 0.05  # a real buyer asked one extra question (agreed 2026-12-21)
 BLOCK_THRESHOLD = 0.5           # fixed by choice, not by cost (agreed 2026-12-21)
-TIERS = ("allow", "confirm", "hold", "block")
-THRESHOLDS_FILE = "thresholds.json"
 
 
 def cost_curve(y_true, score, miss_cost=MISS_COST, false_flag_cost=FALSE_FLAG_COST):
@@ -187,14 +186,10 @@ def load_thresholds(out_dir, expected_sha=None):
 
     Refuses: missing or extra tiers, tiers not strictly increasing, and (if
     expected_sha is given) thresholds computed for a different model file.
+    The tier checks are the API's own (fraud_api.decision.check_tiers).
     """
     record = json.loads((Path(out_dir) / THRESHOLDS_FILE).read_text(encoding="utf-8"))
-    tiers = record["tiers"]
-    if list(tiers) != ["confirm", "hold", "block"]:
-        raise ValueError(f"thresholds.json tiers must be confirm, hold, block; got {list(tiers)}")
-    values = [tiers["confirm"], tiers["hold"], tiers["block"]]
-    if not all(isinstance(v, (int, float)) and 0 < v < 1 for v in values) or not values[0] < values[1] < values[2]:
-        raise ValueError(f"thresholds.json tiers must be in (0, 1) and confirm < hold < block; got {tiers}")
+    check_tiers(record.get("tiers"))
     if expected_sha is not None and record.get("model_sha") != expected_sha:
         raise ValueError(f"thresholds.json is for model {record.get('model_sha')}, not {expected_sha}")
     return record

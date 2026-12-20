@@ -6,8 +6,9 @@
 1. Times GET /health (the first call after about 15 idle minutes wakes Render).
 2. Sends one request with a wrong key: must be refused (401).
 3. Sends the 5 local samples (data/artifacts/samples_a.json) and compares each
-   score with the saved expected score, and the model fingerprint with the
-   local model_a.txt.
+   score with the saved expected score, each action with the action the local
+   thresholds.json gives for that expected score (step 6.2), and the model and
+   thresholds fingerprints with the local model_a.txt and thresholds.json.
 
 The key comes from FRAUD_API_KEY in the environment, else from
 agent_payments/.env. It is never printed. Exit code 0 only if every check passes.
@@ -23,9 +24,14 @@ from pathlib import Path
 
 import httpx
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from fraud_api.decision import file_sha, load_tiers, model_action  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLES = ROOT / "data" / "artifacts" / "samples_a.json"
-MODEL_FILE = ROOT / "fraud_api" / "artifacts" / "model_a.txt"
+ARTIFACTS = ROOT / "fraud_api" / "artifacts"
+MODEL_FILE = ARTIFACTS / "model_a.txt"
+THRESHOLDS_FILE = ARTIFACTS / "thresholds.json"
 ENV_FILE = ROOT / "agent_payments" / ".env"
 FIELDS = ["amount", "count_1h", "count_24h", "secs_since_prev", "mean_prev_amount",
           "card_network", "card_type", "email_domain"]
@@ -75,6 +81,8 @@ def main():
         ok &= wrong.status_code == 401
 
         local_sha = hashlib.sha256(MODEL_FILE.read_bytes()).hexdigest()[:12]
+        local_thresholds_sha = file_sha(THRESHOLDS_FILE)
+        tiers = load_tiers(ARTIFACTS, local_sha)
         for i, sample in enumerate(samples, start=1):
             start = time.perf_counter()
             r = client.post(f"{url}/predict", json=request_body(sample["features"]),
@@ -86,9 +94,14 @@ def main():
                 continue
             body = r.json()
             diff = abs(body["score"] - sample["expected_score"])
-            same = diff <= TOLERANCE and body["model_sha"] == local_sha
-            print(f"sample {i}: expected {sample['expected_score']:.6f}  got {body['score']:.6f}  "
-                  f"diff {diff:.1e}  same model {body['model_sha'] == local_sha}  "
+            expected_action = model_action(sample["expected_score"], tiers)
+            same_model = body.get("model_sha") == local_sha
+            same_thresholds = body.get("thresholds_sha") == local_thresholds_sha
+            same = (diff <= TOLERANCE and same_model and same_thresholds
+                    and body.get("action") == expected_action)
+            print(f"sample {i}: expected {sample['expected_score']:.6f} {expected_action:<7}  "
+                  f"got {body['score']:.6f} {str(body.get('action')):<7}  diff {diff:.1e}  "
+                  f"same model {same_model}  same thresholds {same_thresholds}  "
                   f"{'OK' if same else 'MISMATCH'}  ({seconds:.2f} s)")
             ok &= same
 

@@ -1037,3 +1037,25 @@ from what the agent really has: amount and the card's (buyer's) history.
   lowest, so 0.093 is not a precise optimum. The block precision rests on 52 rows.
 - Before computing, the expected flag rate at the minimum was 10 to 15%; it came out at
   6.6%. No cost was changed after seeing the curve.
+
+## 2026-12-21: The API returns an action (step 6.2)
+- `fraud_api/decision.py` holds the decision code in plain Python (no numpy or
+  scikit-learn: Render does not install scikit-learn, and `training/thresholds.py`
+  imports it through `training/evaluate.py`). `training/thresholds.py` reuses its tier
+  checks, so the notebook and the API refuse the same bad files.
+- `/predict` now returns `action` (allow, confirm, hold, block) and `thresholds_sha`
+  (first 12 characters of the SHA-256 of `thresholds.json`), next to `score`, `model` and
+  `model_sha`.
+- At startup the API loads the model and `thresholds.json` together and refuses to start
+  if the thresholds belong to another model file, are missing, or are out of order.
+- The agent's `fraud_client` treats a reply as unavailable (fail-closed) when the action
+  is missing or unknown, or when `thresholds_sha` differs from this repo's file (Render
+  deciding with old thresholds). `tools.py` does not act on the action yet (step 6.4).
+- `scripts/check_api.py` also checks each sample's action against the local thresholds and
+  the thresholds fingerprint. Local server: 5 of 5 samples identical (allow, allow,
+  confirm, hold, hold).
+- Line endings: git stored `thresholds.json` with LF but the Windows working copy had CRLF,
+  so Render's fingerprint would have differed from the agent's (the local check passed
+  only because server and client read the same file). Fixed like `model_a.txt`:
+  `-text` in `.gitattributes`, working copy rewritten with LF (fingerprint `2414ab6c44f0`,
+  same as the committed file), and a test refuses CRLF in that file.

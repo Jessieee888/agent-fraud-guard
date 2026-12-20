@@ -6,6 +6,11 @@ request (fail-closed): the service never scores for anyone without a key.
 
 GET  /health   no key; only says the service is up (also used to wake Render)
 POST /predict  header X-API-Key; body = schemas.Checkout; returns schemas.Score
+               (score, action from thresholds.json, model and thresholds fingerprints)
+
+At startup the model and thresholds.json are loaded together. If the
+thresholds were computed for another model file, the service refuses to start
+(on Render a failed deploy keeps the previous version running).
 """
 
 import hmac
@@ -13,12 +18,22 @@ import os
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 
+from fraud_api.decision import THRESHOLDS_FILE, file_sha, load_tiers, model_action
 from fraud_api.schemas import Checkout, Score
-from fraud_api.scoring import MODEL_NAME, ModelA
+from fraud_api.scoring import ARTIFACTS, MODEL_NAME, ModelA
 
 KEY_ENV = "FRAUD_API_KEY"
 
-model = ModelA()   # loaded once at startup; a broken artifact stops the service from starting
+
+def load_service(folder=ARTIFACTS):
+    """Model, its tiers and the thresholds fingerprint. Raises if they do not belong together."""
+    model = ModelA(folder)
+    tiers = load_tiers(folder, model.sha)
+    return model, tiers, file_sha(folder / THRESHOLDS_FILE)
+
+
+# Loaded once at startup; a broken or mismatched artifact stops the service from starting.
+model, tiers, thresholds_sha = load_service()
 
 # No /docs, /redoc or /openapi.json: strangers should not be able to browse the API.
 app = FastAPI(title="agent-fraud-guard fraud API", docs_url=None, redoc_url=None, openapi_url=None)
@@ -40,4 +55,6 @@ def health():
 
 @app.post("/predict", response_model=Score, dependencies=[Depends(require_key)])
 def predict(checkout: Checkout):
-    return Score(score=model.score(checkout), model=MODEL_NAME, model_sha=model.sha)
+    score = model.score(checkout)
+    return Score(score=score, action=model_action(score, tiers), model=MODEL_NAME,
+                 model_sha=model.sha, thresholds_sha=thresholds_sha)

@@ -1,2 +1,4 @@
-# Model files must reach Render byte for byte (the API fingerprints model_a.txt).
+# Files the API fingerprints must reach Render byte for byte (no CRLF conversion on Windows):
+# model_a.txt (model_sha) and thresholds.json (thresholds_sha).
 fraud_api/artifacts/model_a.txt -text
+fraud_api/artifacts/thresholds.json -text

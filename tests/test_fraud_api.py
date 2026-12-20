@@ -15,7 +15,11 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from fraud_api.main import KEY_ENV, app, model
+import shutil
+
+from fraud_api.decision import file_sha, model_action
+from fraud_api.main import KEY_ENV, app, load_service, model, tiers
+from fraud_api.scoring import ARTIFACTS
 from training.features import CATEGORY_COLUMNS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +57,8 @@ def test_predict_with_key(client):
     body = r.json()
     assert 0 <= body["score"] <= 1
     assert body["model"] == "model_a" and body["model_sha"] == model.sha
+    assert body["action"] == model_action(body["score"], tiers)
+    assert body["thresholds_sha"] == file_sha(ARTIFACTS / "thresholds.json")
 
 
 @pytest.mark.parametrize("key", [None, "", "wrong", KEY + "x", b"t\xebst"])   # last: non-ASCII bytes
@@ -178,7 +184,55 @@ def test_parity_on_saved_samples(client):
         assert all(f[col] is not None for col in CATEGORY_COLUMNS)   # null would mean "unknown", not sendable
         body = predict(client, sample_to_request(f)).json()
         assert abs(body["score"] - s["expected_score"]) <= 1e-9
+        assert body["action"] == model_action(s["expected_score"], tiers)
         row = model.build_features(checkout(sample_to_request(f))).iloc[0]
         for col in ["log_amount", "amount_ratio", "is_new_card"]:   # computed by the API
             assert row[col] == pytest.approx(f[col], rel=0, abs=1e-12) or (
                 np.isnan(row[col]) and f[col] is None), col
+
+
+# --- thresholds (step 6.2) ------------------------------------------------------
+
+def test_service_uses_saved_thresholds():
+    saved = json.loads((ARTIFACTS / "thresholds.json").read_text(encoding="utf-8"))
+    assert saved["model_sha"] == model.sha
+    assert tiers == saved["tiers"]
+
+
+def _artifact_copy(tmp_path):
+    folder = tmp_path / "artifacts"
+    shutil.copytree(ARTIFACTS, folder)
+    return folder
+
+
+def test_service_loads_from_a_good_copy(tmp_path):
+    loaded_model, loaded_tiers, sha = load_service(_artifact_copy(tmp_path))
+    assert loaded_model.sha == model.sha and loaded_tiers == tiers
+    assert sha == file_sha(ARTIFACTS / "thresholds.json")
+
+
+@pytest.mark.parametrize("change, words", [
+    (lambda r: r.update(model_sha="000000000000"), "not"),          # thresholds of another model
+    (lambda r: r["tiers"].update(hold=0.6), "confirm < hold < block"),
+    (lambda r: r["tiers"].pop("block"), "exactly"),
+])
+def test_service_refuses_to_start_with_bad_thresholds(tmp_path, change, words):
+    folder = _artifact_copy(tmp_path)
+    record = json.loads((folder / "thresholds.json").read_text(encoding="utf-8"))
+    change(record)
+    (folder / "thresholds.json").write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(ValueError, match=words):
+        load_service(folder)
+
+
+def test_service_refuses_to_start_without_thresholds(tmp_path):
+    folder = _artifact_copy(tmp_path)
+    (folder / "thresholds.json").unlink()
+    with pytest.raises(FileNotFoundError):
+        load_service(folder)
+
+
+def test_thresholds_file_has_unix_line_endings():
+    # Render gets the file from git with LF endings; a CRLF copy here would give a different
+    # thresholds_sha and the agent would refuse every check (see .gitattributes).
+    assert b"\r\n" not in (ARTIFACTS / "thresholds.json").read_bytes()

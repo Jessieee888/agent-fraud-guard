@@ -1,16 +1,19 @@
 """Client for the fraud API on Render (step 5.3). Fail-closed.
 
     result = await score(fields)      # fields from fraud_features.request_fields
-    result.ok        -> True only with a valid score from the right model
+    result.ok        -> True only with a valid score and action from the right model
     result.score     -> 0 to 1 (None when not ok)
+    result.action    -> allow, confirm, hold or block (None when not ok)
     result.problem   -> short reason when not ok (for the log; never the key)
 
 Every problem gives ok=False ("unavailable"), never a guessed score:
 no URL or key configured, no answer within TIMEOUT_SECONDS (90 s, covers
 Render waking up: measured 28-37 s), connection error, wrong key (401),
 refused input (422), server error, a reply that is not JSON, a score that is
-missing, not a number, or outside 0-1, or a model fingerprint that differs
-from fraud_api/artifacts/model_a.txt in this repo (Render runs another model).
+missing, not a number, or outside 0-1, an action that is missing or unknown,
+a model fingerprint that differs from fraud_api/artifacts/model_a.txt in this
+repo (Render runs another model), or a thresholds fingerprint that differs
+from fraud_api/artifacts/thresholds.json (Render decides with other thresholds).
 
 Configuration (environment, from agent_payments/.env): FRAUD_API_URL, FRAUD_API_KEY.
 
@@ -27,10 +30,13 @@ from pathlib import Path
 
 import httpx
 
+from fraud_api.decision import ACTIONS, THRESHOLDS_FILE, file_sha
+
 URL_ENV = "FRAUD_API_URL"
 KEY_ENV = "FRAUD_API_KEY"
 TIMEOUT_SECONDS = 90
 MODEL_FILE = Path(__file__).resolve().parent.parent / "fraud_api" / "artifacts" / "model_a.txt"
+THRESHOLDS_PATH = MODEL_FILE.parent / THRESHOLDS_FILE
 EXPECTED_MODEL = "model_a"
 
 
@@ -38,6 +44,7 @@ EXPECTED_MODEL = "model_a"
 class FraudResult:
     ok: bool
     score: float | None = None
+    action: str | None = None
     model_sha: str | None = None
     problem: str | None = None
 
@@ -49,6 +56,11 @@ def _unavailable(problem: str) -> FraudResult:
 def expected_model_sha() -> str:
     """Fingerprint of the model file in this repo (same as the API computes)."""
     return hashlib.sha256(MODEL_FILE.read_bytes()).hexdigest()[:12]
+
+
+def expected_thresholds_sha() -> str:
+    """Fingerprint of thresholds.json in this repo (same as the API computes)."""
+    return file_sha(THRESHOLDS_PATH)
 
 
 def _config():
@@ -76,7 +88,12 @@ def _read_reply(response: httpx.Response) -> FraudResult:
         return _unavailable("fraud API reply has no valid score")
     if body.get("model") != EXPECTED_MODEL or body.get("model_sha") != expected_model_sha():
         return _unavailable("fraud API runs a different model than this repo")
-    return FraudResult(ok=True, score=float(score), model_sha=body["model_sha"])
+    action = body.get("action")
+    if not isinstance(action, str) or action not in ACTIONS:
+        return _unavailable("fraud API reply has no valid action")
+    if body.get("thresholds_sha") != expected_thresholds_sha():
+        return _unavailable("fraud API uses different thresholds than this repo")
+    return FraudResult(ok=True, score=float(score), action=action, model_sha=body["model_sha"])
 
 
 async def score(fields: dict, *, timeout: float | None = None,

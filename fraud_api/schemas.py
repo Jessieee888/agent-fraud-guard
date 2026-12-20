@@ -9,6 +9,8 @@ Every rule here mirrors how the features are built in training
 the agent then stops before payment (fail-closed).
 """
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MAX_AMOUNT = 100_000   # training maximum is about 32,000; above this is refused
@@ -69,8 +71,13 @@ class Checkout(BaseModel):
 
 
 class Score(BaseModel):
-    """Model A's risk score (0 to 1, higher = riskier). Tiers and reasons come in steps 6 and 8."""
+    """Model A's risk score (0 to 1, higher = riskier) and the action it leads to (step 6.2).
+
+    Reasons come in step 8.
+    """
 
     score: float
+    action: Literal["allow", "confirm", "hold", "block"]   # fraud_api.decision.ACTIONS
     model: str
-    model_sha: str   # first 12 characters of the SHA-256 of model_a.txt
+    model_sha: str        # first 12 characters of the SHA-256 of model_a.txt
+    thresholds_sha: str   # the same for thresholds.json

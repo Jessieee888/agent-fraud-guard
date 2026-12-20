@@ -17,15 +17,22 @@ import httpx
 import pytest
 
 from agent_payments import fraud_client
-from agent_payments.fraud_client import expected_model_sha, score
-from fraud_api.main import app, model
+from agent_payments.fraud_client import expected_model_sha, expected_thresholds_sha, score
+from fraud_api.decision import model_action
+from fraud_api.main import app, model, tiers
 from fraud_api.schemas import Checkout
 
 KEY = "client-test-key"
 FIELDS = {"amount": 79.99, "count_1h": 1, "count_24h": 1, "secs_since_prev": 61.0,
           "mean_prev_amount": 20.0, "card_network": "visa", "card_type": "debit",
           "email_domain": "gmail.com"}
-GOOD_REPLY = {"score": 0.09, "model": "model_a"}
+GOOD_REPLY = {"score": 0.09, "action": "confirm", "model": "model_a"}
+
+
+def good_reply(**changes):
+    """A valid API reply (fingerprints of this repo's files), with some fields changed."""
+    return {**GOOD_REPLY, "model_sha": expected_model_sha(),
+            "thresholds_sha": expected_thresholds_sha(), **changes}
 
 
 @pytest.fixture
@@ -54,7 +61,7 @@ def fake(status=200, body=None, delay=0.0, raw=None):
             await asyncio.sleep(delay)
         if raw is not None:
             return httpx.Response(status, content=raw)
-        reply = body if body is not None else {**GOOD_REPLY, "model_sha": expected_model_sha()}
+        reply = body if body is not None else good_reply()
         return httpx.Response(status, json=reply)
     return httpx.MockTransport(handler)
 
@@ -79,6 +86,13 @@ def test_real_api_gives_the_model_score(real_api):
     assert result.ok
     assert result.score == model.score(Checkout(**FIELDS))
     assert result.model_sha == expected_model_sha() == model.sha
+    assert result.action == model_action(result.score, tiers)
+
+
+def test_reply_action_is_passed_on(configured):
+    for action in ("allow", "confirm", "hold", "block"):
+        result = run(transport=fake(body=good_reply(action=action)))
+        assert result.ok and result.action == action
 
 
 def test_wrong_key_is_unavailable(real_api, monkeypatch):
@@ -107,6 +121,13 @@ def test_refused_fields_are_unavailable(real_api):
     (fake(body={"score": None, "model": "model_a"}), "no valid score"),
     (fake(body={"score": 0.1, "model": "model_a", "model_sha": "000000000000"}), "different model"),
     (fake(body={"score": 0.1, "model": "model_b"}), "different model"),
+    (fake(body=good_reply(action=None)), "no valid action"),
+    (fake(body={k: v for k, v in good_reply().items() if k != "action"}), "no valid action"),
+    (fake(body=good_reply(action="approve")), "no valid action"),
+    (fake(body=good_reply(action="ALLOW")), "no valid action"),
+    (fake(body=good_reply(action=1)), "no valid action"),
+    (fake(body=good_reply(thresholds_sha="000000000000")), "different thresholds"),
+    (fake(body={k: v for k, v in good_reply().items() if k != "thresholds_sha"}), "different thresholds"),
 ])
 def test_strange_replies_are_unavailable(configured, transport, words):
     result = run(transport=transport)
@@ -125,7 +146,7 @@ def test_slower_than_timeout_is_unavailable(configured):
 
 def test_sleeping_render_answers_late_but_in_time(configured):
     result = run(transport=fake(delay=0.5), timeout=3)
-    assert result.ok and result.score == 0.09
+    assert result.ok and result.score == 0.09 and result.action == "confirm"
 
 
 def test_api_off_is_unavailable(configured, monkeypatch):
@@ -150,7 +171,7 @@ def test_sends_fields_and_key_to_predict(configured):
         seen["url"] = str(request.url)
         seen["key"] = request.headers.get("X-API-Key")
         seen["body"] = json.loads(request.content)
-        return httpx.Response(200, json={**GOOD_REPLY, "model_sha": expected_model_sha()})
+        return httpx.Response(200, json=good_reply())
 
     assert run(transport=httpx.MockTransport(handler)).ok
     assert seen == {"url": "http://fraud.test/predict", "key": KEY, "body": FIELDS}
