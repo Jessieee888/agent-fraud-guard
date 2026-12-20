@@ -1,0 +1,65 @@
+{
+  "model_sha": "1bc8657b834a",
+  "tiers": {
+    "confirm": 0.04804646756075366,
+    "hold": 0.09303189924753058,
+    "block": 0.5
+  },
+  "rule": "a score exactly on a tier's lowest score belongs to that tier",
+  "costs": {
+    "missed_fraud": 1.0,
+    "false_flag_hold": 0.1,
+    "false_flag_confirm": 0.05,
+    "block": "fixed at 0.5 by choice, not by cost"
+  },
+  "computed_on": "validation split only (time split 70/15/15); test split untouched",
+  "computed": "2026-12-21",
+  "validation_rows": 88581,
+  "validation_fraud_rate": 0.03434145019812375,
+  "headline_at_hold": {
+    "threshold": 0.09303189924753058,
+    "flagged": 5847,
+    "flag_rate": 0.06600738307311951,
+    "fraud_caught": 1099,
+    "precision": 0.1879596374208996,
+    "recall": 0.361275476660092
+  },
+  "hold_flat_range_within_1pct": [
+    0.07571338520868177,
+    0.09962759805108932
+  ],
+  "tier_table": {
+    "allow": {
+      "lowest_score": null,
+      "rows": 74886,
+      "share_of_rows": 0.8453957394926678,
+      "fraud": 1398,
+      "precision": 0.01866837593141575,
+      "share_of_fraud": 0.45956607495069035
+    },
+    "confirm": {
+      "lowest_score": 0.04804646756075366,
+      "rows": 7848,
+      "share_of_rows": 0.08859687743421275,
+      "fraud": 545,
+      "precision": 0.06944444444444445,
+      "share_of_fraud": 0.17915844838921763
+    },
+    "hold": {
+      "lowest_score": 0.09303189924753058,
+      "rows": 5795,
+      "share_of_rows": 0.06542034973639946,
+      "fraud": 1057,
+      "precision": 0.1823986194995686,
+      "share_of_fraud": 0.34746877054569364
+    },
+    "block": {
+      "lowest_score": 0.5,
+      "rows": 52,
+      "share_of_rows": 0.0005870333367200641,
+      "fraud": 42,
+      "precision": 0.8076923076923077,
+      "share_of_fraud": 0.013806706114398421
+    }
+  }
+}

@@ -51,3 +51,19 @@ real buyers.
   the key and the service URL must not be shared.
 - Render's free tier sleeps after about 15 idle minutes; the first request then waits for
   it to wake (the agent's 90 s timeout covers this). Wake it before a demo.
+
+## Decision tiers and rules
+- The costs behind the thresholds (missed fraud 1, hold of a real buyer 0.1, extra
+  question 0.05) are assumptions, not measured. The block threshold (0.5) is a choice.
+- An extra confirmation question stops agent-side problems (loops, injected instructions,
+  a hijacked agent), not a human fraudster, who simply answers yes. So the confirm tier
+  adds friction more than it catches fraud.
+- At the hold threshold about 8 in 10 stopped checkouts (IEEE-CIS validation) are real
+  buyers who wait for review.
+- The rule numbers (10 minutes, 10 purchases per hour, more than 10 of one item) are fixed
+  guesses; IEEE-CIS has no quantity data. A real shop would set them per product from its
+  own order history.
+- The agent counts every created checkout in the buyer's history, paid or not (decided in
+  step 5). IEEE-CIS rows are payment transactions, so this may count more than the model
+  saw in training. A buyer who opens many checkouts quickly looks like a burst.
+- Impossible travel cannot be checked: the agent flow has no location data.

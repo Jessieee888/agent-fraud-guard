@@ -985,3 +985,55 @@ from what the agent really has: amount and the card's (buyer's) history.
 - Run 3 (wrong key): the first attempt still used the correct key (the `.env` change had
   not taken effect); on the second the check returned "fraud API refused the API key
   (401)" in 0.4 s, Gemini did not call complete_purchase, nothing was paid.
+
+## 2026-12-21: Step 6 design (agreed before building)
+- **Where the decision is made:** the fraud API on Render turns the score into an action
+  (allow, confirm, hold, block), as CLAUDE.md says and as production risk services do
+  (one source of truth next to the model). The deterministic rules run in the agent,
+  because only the agent has the buyer's purchase history; in production the risk service
+  would keep its own history. Final action = the strictest of the API action and the rules.
+- **Tiers:** hold = lowest-cost threshold (missed fraud 1, false flag 0.1, the plan's
+  assumption); confirm = lowest-cost threshold with false flag 0.05 (assumption: one extra
+  question annoys a real buyer about half as much as a hold); block = score 0.5 or more,
+  fixed by choice because blocking is harsh. A score exactly on a tier's lowest score
+  belongs to that tier.
+- **Rules (Scott's three; numbers are fixed assumptions, not learned: IEEE-CIS has no
+  quantity data):** duplicate (same items and quantities already paid in the last 10 min)
+  -> confirm; rapid repeats (10 paid purchases in the last hour already, so the 11th)
+  -> hold; large quantity (more than 10 of one item) -> confirm. First proposal was 5 per
+  hour and hold for quantity; changed after discussion.
+- **Holds and blocks:** both write a review entry; a block's appeal goes through the same
+  review. Approval (by a person, with a script; Gemini has no tool for it) lets the same
+  buyer re-order the same items, quantities and total once within 24 h: the fraud check
+  still runs and the approval turns its result into allow. Not the old checkout itself:
+  checkouts say they expire after 10 minutes. The agent tells the buyer about decided
+  reviews through a read-only tool.
+- **Multi-item cart (added before the rules):** IEEE-CIS rows are payments, so a cart of
+  several items is one row. Our `create_checkout` took one item per checkout, so a real
+  buyer of 5 items made 5 payments and looked like a burst to the velocity features.
+  Checked on train rows: the same card at the exact same second is rare (140 of 413,378
+  rows) and never counts as history anyway (strictly earlier rule); repeats within a
+  minute are 10.5% fraud vs 3.5% overall. Fix: one checkout can hold several items
+  (the mock store already supports a list of line items).
+
+## 2026-12-21: Decision thresholds (step 6.1)
+- Notebook `05_compare_and_thresholds.ipynb`, part 1; helpers in `training/thresholds.py`.
+  Validation rows only (88,581, 3.43% fraud); the test split is untouched. The saved,
+  deployed model was rescored and reproduced the step 3 PR-AUC exactly (0.189019).
+- Result, saved in `fraud_api/artifacts/thresholds.json` with the model fingerprint
+  (`1bc8657b834a`), so thresholds can never be paired with another model:
+
+  | Tier | Lowest score | Validation checkouts | Fraud among them | Share of all fraud |
+  |---|---|---|---|---|
+  | allow | - | 84.5% | 1.9% | 46.0% |
+  | confirm | 0.0480 | 8.9% | 6.9% | 17.9% |
+  | hold | 0.0930 | 6.5% | 18.2% | 34.7% |
+  | block | 0.5 | 52 rows (0.06%) | 80.8% | 1.4% |
+
+- Headline (stopped = hold or block, score >= 0.0930): 6.6% of checkouts, precision 18.8%
+  (about 2 in 10 stopped checkouts are fraud, the other 8 are real buyers waiting for
+  review), recall 36.1% of all fraud.
+- The cost curve is flat near the minimum: holds from 0.076 to 0.100 cost within 1% of the
+  lowest, so 0.093 is not a precise optimum. The block precision rests on 52 rows.
+- Before computing, the expected flag rate at the minimum was 10 to 15%; it came out at
+  6.6%. No cost was changed after seeing the curve.
