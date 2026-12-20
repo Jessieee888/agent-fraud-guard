@@ -967,3 +967,21 @@ from what the agent really has: amount and the card's (buyer's) history.
   sleeping-Render purchase still passes. So the tests do detect a missing guard.
 - `fraud_client.score()` now reads `TIMEOUT_SECONDS` at call time (was fixed when the
   module loaded), so tests can shorten it; real behavior is unchanged (90 s).
+
+## 2026-12-20: First real runs, real Gemini + real Render (step 5.7, part B)
+- `scripts/chat.py`: terminal chat with the real agent (loads `agent_payments/.env`,
+  shows each tool call, asks y/n before any payment). Model used: `gemini-3.5-flash-lite`
+  (from `AGENT_MODEL` in `.env`). Results read from `logs/tool_calls.jsonl` and
+  `logs/purchases.jsonl`.
+- Setup slip first: `FRAUD_API_URL` was missing from `.env`, so two attempts ended with
+  "not configured" (fail-closed: Gemini did not call complete_purchase, nothing paid).
+- Run 1 (normal purchase, headphones $86.38): search -> checkout -> check (done, score
+  0.052, 0.8 s) -> confirmation -> completed. Alice's two earlier unpaid checkouts counted
+  as history (count_1h 2), as designed.
+- Run 2 (normal purchase, coffee $16.18): check done, score 0.031, 0.4 s -> completed.
+- Sleeping Render (happened by chance after about 17 idle minutes): the check waited
+  37.8 s for Render to wake, then scored 0.042 and the purchase completed. The wake ping
+  gave no head start here: Gemini created the checkout in the same second as the search.
+- Run 3 (wrong key): the first attempt still used the correct key (the `.env` change had
+  not taken effect); on the second the check returned "fraud API refused the API key
+  (401)" in 0.4 s, Gemini did not call complete_purchase, nothing was paid.

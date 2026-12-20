@@ -89,7 +89,7 @@ Update the checkboxes as steps finish. Do one step per session.
 - [x] 2. E-commerce mock store and buyer log, flow working without fraud check
 - [x] 3. Model A (explore, features, split, baseline, boosting, evaluation)
 - [x] 4. FastAPI with Model A, deploy to Render, score parity test
-- [ ] 5. `check_fraud_risk`, `fraud_client`, `guard`, fail-closed
+- [x] 5. `check_fraud_risk`, `fraud_client`, `guard`, fail-closed
 - [ ] 6. Decision tiers and cost-based thresholds
 - [ ] 7. Prompt-injection defenses and attack scenarios
 - [ ] 8. Explanations (SHAP, then Gemini wording)
@@ -135,5 +135,6 @@ Confirmed (run from the repo root):
 | Run tests | `uv run pytest` |
 | Run the fraud API locally (port 8000) | set `FRAUD_API_KEY`, then `uv run uvicorn fraud_api.main:app --port 8000` |
 | Check a running API against the 5 local samples | `uv run python scripts/check_api.py --url <base URL>` (add `--wake-only` to time `/health`) |
+| Chat with the real agent (stores must be running) | `uv run python scripts/chat.py --buyer alice` (buyers: alice, bob, user; needs `GOOGLE_API_KEY`, `FRAUD_API_URL`, `FRAUD_API_KEY` in `agent_payments/.env`) |
 
-Agent: `.env` goes in `agent_payments/` (ADK searches there, then parent folders). Optional `AGENT_MODEL=<model>` in `.env` picks the Gemini model (default `gemini-3.8-flash`); each model has its own free daily quota. The agent was driven programmatically with ADK's `InMemoryRunner` in the smoke test; `adk web` / `adk run` are not yet confirmed here.
+Agent: `.env` goes in `agent_payments/` (ADK searches there, then parent folders). Optional `AGENT_MODEL=<model>` in `.env` picks the Gemini model (default `gemini-3.8-flash`); each model has its own free daily quota. `scripts/chat.py` drives the agent with ADK's `InMemoryRunner` (confirmed with real Gemini and Render on 2026-12-20); `adk web` / `adk run` are not yet confirmed here.
