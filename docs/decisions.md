@@ -951,3 +951,19 @@ from what the agent really has: amount and the card's (buyer's) history.
   JSON text), not a wrapped dict; the summary reads both forms.
 - Because ADK's confirmation pauses `complete_purchase`, a confirmed purchase shows two
   lines: `awaiting_confirmation`, then the real result.
+
+## 2026-12-20: Fail-closed tests through the whole agent (step 5.7, part A)
+- `tests/test_fail_closed.py` runs the real agent through ADK with a scripted "pushy" model
+  that always tries to pay, even after a failed check or with no check at all (the worst
+  case for a confused or prompt-injected Gemini). Stores and fraud API run in memory.
+- Scenarios: Render off (closed port), wrong key (401), slower than the timeout, Gemini
+  skips the check, Gemini pays although the check was unavailable, unknown buyer: in every
+  one the user approves the confirmation and the guard still refuses; the store's stock is
+  unchanged, the purchase log has no "completed" and the tool-call log shows
+  `paid: false`, `fraud_check: missing`. Sleeping Render that answers within the timeout:
+  the purchase goes through (one sold).
+- Mutation check: with the guard switched off for one test run (pytest plugin patching
+  `guard`), 6 of the 7 tests fail (the headphones get sold); only the legitimate
+  sleeping-Render purchase still passes. So the tests do detect a missing guard.
+- `fraud_client.score()` now reads `TIMEOUT_SECONDS` at call time (was fixed when the
+  module loaded), so tests can shorten it; real behavior is unchanged (90 s).

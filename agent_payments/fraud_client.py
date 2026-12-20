@@ -79,13 +79,15 @@ def _read_reply(response: httpx.Response) -> FraudResult:
     return FraudResult(ok=True, score=float(score), model_sha=body["model_sha"])
 
 
-async def score(fields: dict, *, timeout: float = TIMEOUT_SECONDS,
+async def score(fields: dict, *, timeout: float | None = None,
                 transport: httpx.AsyncBaseTransport | None = None) -> FraudResult:
     """Ask the fraud API for a score. Never raises: problems give ok=False.
 
     timeout is the total time allowed for the whole call (connect, send, wait,
-    read). transport is for tests only (a fake API in memory).
+    read); it defaults to TIMEOUT_SECONDS, read at call time so tests can
+    shorten it. transport is for tests only (a fake API in memory).
     """
+    timeout = TIMEOUT_SECONDS if timeout is None else timeout
     url, key = _config()
     if not url or not key:
         return _unavailable(f"{URL_ENV} or {KEY_ENV} is not configured")
