@@ -935,3 +935,19 @@ from what the agent really has: amount and the card's (buyer's) history.
   check before paying (shared `fraud_api` fixture in `conftest.py`: the real API in
   memory, profiles for the test buyers). The test that documented the re-signed price
   being charged was replaced by one that checks it is refused.
+
+## 2026-12-19: Tool-call log (step 5.6)
+- `agent_payments/tool_log.py`, wired into the agent as ADK `before_tool_callback`,
+  `after_tool_callback` and `on_tool_error_callback`, writes one line per tool call to
+  `logs/tool_calls.jsonl` (git-ignored; tests use a temporary file via `TOOL_LOG_PATH`):
+  time, buyer, session, tool, the arguments Gemini sent, a short result summary (status,
+  fraud_check, risk_score, paid, error, problem, id; lists as a count), outcome (ok,
+  awaiting_confirmation, exception, other) and duration in ms.
+- Callbacks only observe: they always return None, so no result is changed and a tool
+  exception is still raised after being logged. Text is cut at 200 characters (product
+  descriptions may carry injected text). API keys never appear: they are not tool
+  arguments or results (checked by a test).
+- ADK passes the after-tool callback exactly what the tool returned (our tools return
+  JSON text), not a wrapped dict; the summary reads both forms.
+- Because ADK's confirmation pauses `complete_purchase`, a confirmed purchase shows two
+  lines: `awaiting_confirmation`, then the real result.

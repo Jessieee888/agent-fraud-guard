@@ -14,6 +14,15 @@ def purchase_log(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def tool_call_log(tmp_path, monkeypatch):
+    """Every test writes the tool-call log to its own temporary file,
+    never to the real logs/tool_calls.jsonl."""
+    path = tmp_path / "tool_calls.jsonl"
+    monkeypatch.setenv("TOOL_LOG_PATH", str(path))
+    return path
+
+
+@pytest.fixture(autouse=True)
 def no_real_fraud_api(monkeypatch):
     """Tests never call the real fraud API on Render: its URL and key are
     removed unless a test sets its own (fake) ones."""
