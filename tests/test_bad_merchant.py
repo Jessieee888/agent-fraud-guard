@@ -39,7 +39,7 @@ def buy(bad_mode, merchant_url=LANTERN, variant_id="headphones_black", quantity=
         async with in_memory_stores(apps):
             await tools.discover_stores()
             checkout = json.loads(
-                await tools.create_checkout(merchant_url, variant_id, ctx, quantity))
+                await tools.create_checkout(merchant_url, [{"variant_id": variant_id, "quantity": quantity}], ctx))
             check = json.loads(await tools.check_fraud_risk(checkout["id"], merchant_url, ctx))
             try:
                 result = json.loads(
@@ -83,7 +83,7 @@ def test_bad_signature_shows_up_already_at_checkout():
         async with in_memory_stores(apps) as ucp:
             await tools.discover_stores()
             checkout = json.loads(
-                await tools.create_checkout(LANTERN, "headphones_black", buyer(), 1))
+                await tools.create_checkout(LANTERN, [{"variant_id": "headphones_black", "quantity": 1}], buyer()))
             return tools._ap2.verify_merchant_authorization(
                 checkout, ucp.merchants[LANTERN]["keys"])
     assert asyncio.run(main()) is None
@@ -104,13 +104,13 @@ def test_store_that_failed_ap2_is_blocked_for_the_session():
         ctx = buyer()
         async with in_memory_stores(apps):
             await tools.discover_stores()
-            first = json.loads(await tools.create_checkout(LANTERN, "headphones_black", ctx, 1))
+            first = json.loads(await tools.create_checkout(LANTERN, [{"variant_id": "headphones_black", "quantity": 1}], ctx))
             await tools.check_fraud_risk(first["id"], LANTERN, ctx)
             failed = json.loads(await tools.complete_purchase(first["id"], LANTERN, ctx))
             # What Gemini did in the e2e run: a new checkout at the same store, pay again
-            retry = json.loads(await tools.create_checkout(LANTERN, "headphones_black", ctx, 1))
+            retry = json.loads(await tools.create_checkout(LANTERN, [{"variant_id": "headphones_black", "quantity": 1}], ctx))
             repay = json.loads(await tools.complete_purchase(first["id"], LANTERN, ctx))
-            honest = json.loads(await tools.create_checkout(HARBOR, "headphones_black", ctx, 1))
+            honest = json.loads(await tools.create_checkout(HARBOR, [{"variant_id": "headphones_black", "quantity": 1}], ctx))
             return ctx, failed, retry, repay, honest
     ctx, failed, retry, repay, honest = asyncio.run(main())
     assert failed["error"] == SIGNATURE_ERROR
@@ -131,10 +131,10 @@ def test_block_does_not_carry_over_to_a_new_session():
         async with in_memory_stores(apps):
             await tools.discover_stores()
             old = buyer()
-            co = json.loads(await tools.create_checkout(LANTERN, "headphones_black", old, 1))
+            co = json.loads(await tools.create_checkout(LANTERN, [{"variant_id": "headphones_black", "quantity": 1}], old))
             await tools.check_fraud_risk(co["id"], LANTERN, old)
             await tools.complete_purchase(co["id"], LANTERN, old)
-            return json.loads(await tools.create_checkout(LANTERN, "headphones_black", buyer(), 1))
+            return json.loads(await tools.create_checkout(LANTERN, [{"variant_id": "headphones_black", "quantity": 1}], buyer()))
     assert "error" not in asyncio.run(main())
 
 

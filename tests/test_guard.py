@@ -33,7 +33,7 @@ def run(body):
 
 
 async def create(ctx, variant="headphones_black", store=HARBOR):
-    return json.loads(await tools.create_checkout(store, variant, ctx, 1))["id"]
+    return json.loads(await tools.create_checkout(store, [{"variant_id": variant, "quantity": 1}], ctx))["id"]
 
 
 async def check(ctx, checkout_id, store=HARBOR):

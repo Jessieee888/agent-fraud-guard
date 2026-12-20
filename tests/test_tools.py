@@ -76,12 +76,12 @@ def test_search_empty_query_lists_every_product_once():
 def test_unknown_product_and_variant_return_readable_errors():
     detail = json.loads(run(lambda: tools.get_product_detail("no_such_product", HARBOR)))
     assert "Not found" in detail["error"]
-    co = json.loads(run(lambda: tools.create_checkout(HARBOR, "no_such_variant", buyer(), 1)))
+    co = json.loads(run(lambda: tools.create_checkout(HARBOR, [{"variant_id": "no_such_variant", "quantity": 1}], buyer())))
     assert "unknown_item: no_such_variant" in co["error"]
 
 
 def test_checkout_totals_in_cents():
-    co = json.loads(run(lambda: tools.create_checkout(LANTERN, "usb_cable_1m", buyer(), 3)))
+    co = json.loads(run(lambda: tools.create_checkout(LANTERN, [{"variant_id": "usb_cable_1m", "quantity": 3}], buyer())))
     totals = {t["type"]: t["amount"] for t in co["totals"]}
     assert totals == {"subtotal": 1797, "tax": 143, "total": 1940}  # tax = int(1797 * 0.08)
 
@@ -95,7 +95,7 @@ async def checked_purchase(co, ctx):
 def test_full_purchase_through_the_tools(fraud_api):
     async def body():
         ctx = buyer()
-        co = json.loads(await tools.create_checkout(HARBOR, "gift_card_100", ctx, 2))
+        co = json.loads(await tools.create_checkout(HARBOR, [{"variant_id": "gift_card_100", "quantity": 2}], ctx))
         return json.loads(await checked_purchase(co, ctx))
     done = run(body)
     assert done["status"] == "completed"
@@ -116,7 +116,7 @@ def test_buyer_is_not_a_parameter_gemini_can_fill():
 def test_purchase_logs_created_then_completed_for_the_session_buyer(fraud_api):
     async def body():
         ctx = buyer()
-        co = json.loads(await tools.create_checkout(HARBOR, "gift_card_100", ctx, 2))
+        co = json.loads(await tools.create_checkout(HARBOR, [{"variant_id": "gift_card_100", "quantity": 2}], ctx))
         await checked_purchase(co, ctx)
         return co["id"]
     checkout_id = run(body)
@@ -125,21 +125,20 @@ def test_purchase_logs_created_then_completed_for_the_session_buyer(fraud_api):
     for e in events:
         assert e["checkout_id"] == checkout_id
         assert e["merchant_url"] == HARBOR
-        assert e["variant_id"] == "gift_card_100"
-        assert e["product"] == "Digital Gift Card ($100)"
-        assert e["quantity"] == 2
+        assert e["items"] == [{"variant_id": "gift_card_100",
+                               "product": "Digital Gift Card ($100)", "quantity": 2}]
         assert e["amount"] == 20000 + 1600  # total in cents, 8% tax included
 
 
 def test_failed_checkout_creation_logs_nothing():
-    run(lambda: tools.create_checkout(HARBOR, "no_such_variant", buyer(), 1))
+    run(lambda: tools.create_checkout(HARBOR, [{"variant_id": "no_such_variant", "quantity": 1}], buyer()))
     assert store_log.history("buyer_a", before_ts=float("inf")) == []
 
 
 def test_rejected_payment_is_logged_as_failed_and_still_raised(fraud_api):
     async def body():
         ctx = buyer()
-        co = json.loads(await tools.create_checkout(HARBOR, "coffee_250g", ctx, 1))
+        co = json.loads(await tools.create_checkout(HARBOR, [{"variant_id": "coffee_250g", "quantity": 1}], ctx))
         await checked_purchase(co, ctx)
         try:  # paying the same checkout again (new check, freshly signed mandates)
             await checked_purchase(co, ctx)

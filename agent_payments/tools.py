@@ -7,6 +7,7 @@ description, so the docstrings below are part of the agent's behavior.
 import json
 
 from google.adk.tools import ToolContext
+from pydantic import BaseModel
 
 from . import fraud_client, guard, store_log
 from .buyer_profile import UnknownBuyer
@@ -70,17 +71,15 @@ def _log(event: str, tool_context: ToolContext, merchant_url: str,
     """Record a checkout event for the session's buyer (see store_log.py).
 
     The buyer comes from the ADK session, never from a parameter Gemini fills.
-    One variant per checkout, so the first line item describes the purchase.
+    Every line item of the checkout is logged (multi-item cart).
     """
-    line = checkout["line_items"][0]
     store_log.record(
         event,
         buyer_id=tool_context.user_id,
         merchant_url=merchant_url,
         checkout_id=checkout["id"],
-        variant_id=line["item"]["id"],
-        product=line["item"]["title"],
-        quantity=line["quantity"],
+        items=[{"variant_id": line["item"]["id"], "product": line["item"]["title"],
+                "quantity": line["quantity"]} for line in checkout["line_items"]],
         amount=_total(checkout),
         detail=detail,
     )
@@ -173,28 +172,66 @@ async def get_product_detail(product_id: str, merchant_url: str) -> str:
     return json.dumps(result, indent=2)
 
 
-async def create_checkout(
-    merchant_url: str, variant_id: str, tool_context: ToolContext, quantity: int = 1
-) -> str:
-    """Create a checkout for one product variant at one store.
+class CartItem(BaseModel):
+    """One line of a cart: which variant, and how many."""
 
-    The store returns the line item, subtotal, tax and total (all in cents),
-    signed by the store. Nothing is paid yet.
+    variant_id: str
+    quantity: int
+
+
+def _cart_lines(items) -> list[dict] | str:
+    """UCP line items for the store, or a message saying what is wrong with the cart.
+
+    ADK turns each valid item into a CartItem, but passes an item it cannot
+    convert through as a plain dict, so every item is checked here again.
+    """
+    if not isinstance(items, list) or not items:
+        return "The cart is empty: give at least one item."
+    lines, seen = [], set()
+    for item in items:
+        if isinstance(item, CartItem):
+            item = item.model_dump()
+        if not isinstance(item, dict) or set(item) != {"variant_id", "quantity"}:
+            return f"Each item needs exactly variant_id and quantity, got {item!r}."
+        vid, qty = item["variant_id"], item["quantity"]
+        if not isinstance(vid, str) or not vid.strip():
+            return f"Each item needs a variant_id, got {vid!r}."
+        if isinstance(qty, bool) or not isinstance(qty, int) or qty < 1:
+            return f"Quantity of {vid} must be a whole number of at least 1, got {qty!r}."
+        if vid in seen:
+            return (f"{vid} appears more than once. List each variant once, with the "
+                    "total quantity the user asked for.")
+        seen.add(vid)
+        lines.append({"item": {"id": vid}, "quantity": qty})
+    return lines
+
+
+async def create_checkout(
+    merchant_url: str, items: list[CartItem], tool_context: ToolContext
+) -> str:
+    """Create one checkout (a cart) at one store, with every item the user wants there.
+
+    Put everything the user wants from this store in one checkout: one fraud
+    check and one payment for the whole cart. The store returns the line items,
+    subtotal, tax and total (all in cents), signed by the store. Nothing is paid yet.
 
     Args:
         merchant_url: The store URL, for example "http://localhost:8081".
-        variant_id: The exact variant to buy, for example "headphones_black".
-            Use a variant id, not a product id.
-        quantity: How many to buy. Must be the number the user asked for.
+        items: The cart, for example
+            [{"variant_id": "headphones_black", "quantity": 1},
+             {"variant_id": "mug_white", "quantity": 2}].
+            Use exact variant ids, not product ids, each variant once, with the
+            quantity the user asked for.
     """
     if _is_blocked(tool_context, merchant_url):
         return _blocked_error(merchant_url)  # store not contacted, nothing logged
+    lines = _cart_lines(items)
+    if isinstance(lines, str):
+        return json.dumps({"error": lines, "paid": False})  # store not contacted, nothing logged
     try:
         result = await _ucp.mcp_call(merchant_url, "create_checkout", {
             "checkout": {
-                "line_items": [
-                    {"item": {"id": variant_id}, "quantity": quantity}
-                ],
+                "line_items": lines,
                 "context": {"address_country": "US", "currency": "USD"},
             }
         })
@@ -271,8 +308,8 @@ async def check_fraud_risk(
         "fraud_check": "done",
         "checkout_id": checkout_id,
         "risk_score": round(result.score, 4),
-        "next_step": "Tell the user the item, quantity, store and total, and ask them "
-                     "to confirm the purchase.",
+        "next_step": "Tell the user every item with its quantity, the store and the "
+                     "total, and ask them to confirm the purchase.",
     })
 
 

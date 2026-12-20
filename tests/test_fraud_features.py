@@ -30,8 +30,8 @@ def clock(monkeypatch):
 def created(clock, at, cents, checkout_id, buyer="alice", event="checkout_created"):
     clock.now = at
     store_log.record(event, buyer_id=buyer, merchant_url="http://localhost:8081",
-                     checkout_id=checkout_id, variant_id="mug", product="Mug",
-                     quantity=1, amount=cents)
+                     checkout_id=checkout_id,
+                     items=[{"variant_id": "mug", "product": "Mug", "quantity": 1}], amount=cents)
 
 
 def fields(clock, at, cents=3000, checkout_id="now", buyer="alice"):

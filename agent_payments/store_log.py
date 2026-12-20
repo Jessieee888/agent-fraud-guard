@@ -11,6 +11,11 @@ Rules:
 - `buyer_id` comes from the ADK session (tool_context.user_id), never from a
   tool parameter Gemini fills in.
 - No card or payment credential data is ever written here.
+
+One row per checkout event. A checkout can hold several items (multi-item cart,
+step 6): "items" lists them, "amount" is the checkout total. Rows written
+before the cart change had one item in "variant_id", "product", "quantity";
+history() turns them into the same "items" form, so callers see one format.
 """
 
 import json
@@ -34,20 +39,46 @@ def _now() -> float:
     return time.time()
 
 
+ITEM_KEYS = ("variant_id", "product", "quantity")
+
+
+def _check_items(items) -> list[dict]:
+    """Items as plain dicts with exactly ITEM_KEYS; raises on anything else."""
+    if not isinstance(items, list) or not items:
+        raise ValueError("items must be a non-empty list")
+    clean = []
+    for item in items:
+        if not isinstance(item, dict) or set(item) != set(ITEM_KEYS):
+            raise ValueError(f"each item needs exactly {ITEM_KEYS}, got {item!r}")
+        qty = item["quantity"]
+        if isinstance(qty, bool) or not isinstance(qty, int) or qty < 1:
+            raise ValueError(f"quantity must be a whole number of at least 1, got {qty!r}")
+        clean.append({key: item[key] for key in ITEM_KEYS})
+    return clean
+
+
+def _with_items(row: dict) -> dict:
+    """A row in the current format: old one-item rows get an "items" list."""
+    if "items" in row:
+        return row
+    row = dict(row)
+    row["items"] = [{key: row.pop(key) for key in ITEM_KEYS}]
+    return row
+
+
 def record(
     event: str,
     *,
     buyer_id: str,
     merchant_url: str,
     checkout_id: str,
-    variant_id: str,
-    product: str,
-    quantity: int,
+    items: list[dict],
     amount: int,
     detail: str | None = None,
 ) -> dict:
     """Append one event to the log and return it.
 
+    items: [{"variant_id", "product", "quantity"}, ...], at least one.
     amount is the checkout total in cents, tax included (what is charged,
     like IEEE-CIS TransactionAmt). detail holds an error message for "failed".
     """
@@ -55,6 +86,7 @@ def record(
         raise ValueError(f"unknown event: {event}")
     if not buyer_id:
         raise ValueError("buyer_id is required")
+    items = _check_items(items)
     ts = _now()
     entry = {
         "ts": datetime.fromtimestamp(ts, timezone.utc).isoformat().replace("+00:00", "Z"),
@@ -63,9 +95,7 @@ def record(
         "buyer_id": buyer_id,
         "merchant_url": merchant_url,
         "checkout_id": checkout_id,
-        "variant_id": variant_id,
-        "product": product,
-        "quantity": quantity,
+        "items": items,
         "amount": amount,
     }
     if detail is not None:
@@ -103,5 +133,5 @@ def history(
             if (row["buyer_id"] == buyer_id
                     and row["event"] in events
                     and row["ts_epoch"] < before_ts):
-                rows.append(row)
+                rows.append(_with_items(row))
     return sorted(rows, key=lambda r: r["ts_epoch"])

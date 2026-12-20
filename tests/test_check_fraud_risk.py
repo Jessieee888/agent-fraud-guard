@@ -35,7 +35,7 @@ def run(body):
 
 
 async def new_checkout(ctx, variant="headphones_black", quantity=1):
-    return json.loads(await tools.create_checkout(HARBOR, variant, ctx, quantity))
+    return json.loads(await tools.create_checkout(HARBOR, [{"variant_id": variant, "quantity": quantity}], ctx))
 
 
 def test_check_records_the_store_total_and_score(fraud_api):

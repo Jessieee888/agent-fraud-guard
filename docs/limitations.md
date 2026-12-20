@@ -67,3 +67,7 @@ real buyers.
   step 5). IEEE-CIS rows are payment transactions, so this may count more than the model
   saw in training. A buyer who opens many checkouts quickly looks like a burst.
 - Impossible travel cannot be checked: the agent flow has no location data.
+- If the buyer changes the cart before paying, the agent makes a new checkout; the old,
+  unpaid one still counts once in the buyer's history (every created checkout counts).
+- One checkout per store: a cart with items from both mock stores is two checkouts, two
+  fraud checks and two payments.

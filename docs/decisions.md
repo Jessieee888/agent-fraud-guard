@@ -1059,3 +1059,31 @@ from what the agent really has: amount and the card's (buyer's) history.
   only because server and client read the same file). Fixed like `model_a.txt`:
   `-text` in `.gitattributes`, working copy rewritten with LF (fingerprint `2414ab6c44f0`,
   same as the committed file), and a test refuses CRLF in that file.
+- Render check after the deploy (2026-12-21): all checks passed. 5 of 5 samples have the
+  same score (difference 0), the same model and thresholds fingerprints, and the expected
+  actions (allow, allow, confirm, hold, hold); wrong key refused (401). The `-text` fix
+  worked: Render's thresholds fingerprint matches the Windows copy.
+
+## 2026-12-21: Multi-item cart (built before the rules)
+- `create_checkout(merchant_url, items)`: `items` is a list of `{variant_id, quantity}`
+  (a `CartItem` model, so Gemini sees the exact shape). The old one-item parameters are
+  gone, so Gemini has one way to buy. Checked before the store is contacted: at least one
+  item, each quantity a whole number of 1 or more, each variant once. A repeated variant is
+  refused, not merged: merging two "headphones x1" lines into x2 could buy more than the
+  user asked for. ADK turns valid items into `CartItem` but passes a broken item as a plain
+  dict, so the tool checks every item itself.
+- The store already accepted several line items (and the bad-merchant modes change every
+  line). `ap2_handler.py` and `ucp_client.py` never look at single items: unchanged. The
+  model, `fraud_features`, `guard` and the API use only the checkout id and total: unchanged.
+- Diary (`logs/purchases.jsonl`): one row per checkout event with an `items` list (variant,
+  product name, quantity) and the total. Rows written before (one item in `variant_id`,
+  `product`, `quantity`) are turned into a one-item list when read, so the existing log
+  keeps working and the file is not rewritten (checked on the real log: 9 rows for alice).
+- Agent instructions: everything from one store goes into one checkout; if the user adds
+  or changes items before paying, make one new checkout with the whole cart and pay only
+  that one; items from two stores need two checkouts (each store signs its own).
+- Tests (`tests/test_cart.py`, `tests/test_store_log.py`): a 3-item cart is 1 checkout,
+  1 diary row, 1 fraud check on the cart total and 1 payment, with stock reduced for all
+  3; the next checkout sees it as 1 earlier purchase (count_1h 1); 14 kinds of bad cart
+  are refused before the store; an unknown item fails the whole cart; tampered and
+  re-signed prices on a cart are refused; the ADK path with a valid and a broken item.

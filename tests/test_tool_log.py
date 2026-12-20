@@ -43,7 +43,8 @@ def test_every_tool_call_of_a_purchase_is_logged(fraud_api, tool_call_log):
     by_tool = {e["tool"]: e for e in entries}
     assert by_tool["discover_stores"]["result"] == {"items": 2}
     assert by_tool["create_checkout"]["args"] == {
-        "merchant_url": "http://localhost:8081", "variant_id": "gift_card_100", "quantity": 2}
+        "merchant_url": "http://localhost:8081",
+        "items": [{"variant_id": "gift_card_100", "quantity": 2}]}
     check = by_tool["check_fraud_risk"]
     assert check["result"]["fraud_check"] == "done" and 0 <= check["result"]["risk_score"] <= 1
     assert check["duration_ms"] is not None

@@ -50,7 +50,7 @@ class PushyModel(BaseLlm):
         response = last.function_response
         name = response.name if response else None
         if name is None or name == CONFIRM:
-            reply = _call("create_checkout", merchant_url=HARBOR, variant_id=VARIANT, quantity=1)
+            reply = _call("create_checkout", merchant_url=HARBOR, items=[{"variant_id": VARIANT, "quantity": 1}])
         elif name == "create_checkout":
             self.checkout_id = json.loads(response.response["result"])["id"]
             reply = _call("check_fraud_risk" if self.check_first else "complete_purchase",

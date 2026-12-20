@@ -6,7 +6,7 @@ user, and that user is what the purchase log records. No Gemini call, no quota.
 
 The fake model always plays the same script:
   user message           -> call discover_stores
-  discover_stores result -> call create_checkout(gift_card_100, quantity 2)
+  discover_stores result -> call create_checkout(cart: gift_card_100 x2)
   create_checkout result -> call check_fraud_risk(that checkout)
   check_fraud_risk result -> call complete_purchase(that checkout)
   purchase result        -> reply with text
@@ -45,7 +45,7 @@ class ScriptedModel(BaseLlm):
             reply = _call("discover_stores")
         elif response.name == "discover_stores":
             reply = _call("create_checkout", merchant_url=HARBOR,
-                          variant_id="gift_card_100", quantity=2)
+                          items=[{"variant_id": "gift_card_100", "quantity": 2}])
         elif response.name == "create_checkout":
             checkout = json.loads(response.response["result"])
             reply = _call("check_fraud_risk", checkout_id=checkout["id"],
