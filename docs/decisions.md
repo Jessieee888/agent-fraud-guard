@@ -1669,3 +1669,43 @@ Rules written in notebook 04 (part 2) before running. Results:
 - Why: reviewer verdicts are a second label source, independent of chargebacks, exactly
   where B differs from A. In this project the reviewer is the demo user, so the numbers show
   how the loop works, not whether B is good. Part of step 10 (about 2 h extra).
+
+## 2026-12-22: Step 9.4 set-up, declared before the test split was evaluated
+
+- Her decisions: bootstrap ranges (1,000 row resamples, seed 0), dry run on validation
+  first, B's line for the A+B variants picked on all of validation (frozen seed 0 B).
+- `notebooks/07_test_evaluation.ipynb`, not part 2 of notebook 05: rerunning 05 would
+  rewrite the deployed `thresholds.json` (its date, so its fingerprint). Shared code in
+  `training/final_test.py` (frozen-file check, summaries, a fast weighted PR-AUC for the
+  bootstrap that matches sklearn, the extra-flags test); tests in `tests/test_final_test.py`.
+- Frozen and checked before scoring: model_a.txt 1bc8657b834a, thresholds.json
+  2414ab6c44f0, model_b.joblib deb07737dc20. Logistic baseline refit on train (step 3.5
+  pipeline), distance baseline learned from train rows.
+- Dry run (validation) reproduced every saved number: A PR-AUC 0.1890 and clean-ID 0.1020,
+  hold line 6.6% / precision 18.8% / recall 36.1%, B 0.0639, logistic 0.0640, distance 0.0625.
+- Found in the dry run: on all of validation, B's best line is "never fire" (the 9.3
+  earlier-half gains were cancelled by the later half), so both A+B variants equal A on
+  test by construction. Added before the test (her OK): the 9.2 fair extra-flags test on
+  test (A's next rows vs B seed 0 vs distance, +1% / +2% / +3.5% extra flags from what A
+  lets through, fraud caught and how much on first purchases). Its dry run must reproduce
+  9.2 seed 0 (A 70 / 142 / 237, B 42 / 81 / 132, distance 24 / 75 / 121).
+- Bootstrap caveat: rows of one card are not independent and the split is by time, so the
+  ranges are, if anything, too narrow.
+
+## 2026-12-22: Step 9.4 results (test split, evaluated once)
+
+- Run once with notebook 07 (dry run checks all OK in the same run, frozen fingerprints
+  unchanged). Results in `tests/results/test_results.json`. Test: 88,581 rows, days 152 to
+  183, fraud 3.48%.
+- Model A at the hold line: 7.0% stopped, precision 16.1% [15.2-17.0], recall 32.4%
+  [30.8-34.0] (validation 18.8% / 36.1%). PR-AUC 0.143 [0.132-0.154] vs random 0.035
+  (validation 0.189; step 3.7 folds 0.121-0.179). Clean-ID 0.065 (random 0.023). Recall at
+  precision 0.5: 0.004. Block tier: 53 rows, 41.5% fraud (validation 80.8%).
+- Logistic 0.059, B 0.053, distance 0.055; A minus each is 0.07-0.10 PR-AUC with every
+  bootstrap range above 0. A+B = A (B's line from all validation never fires).
+- Fair extra-flags test (+1/+2/+3.5%): A's next rows 75/167/263 fraud, B 4/36/94,
+  distance 2/39/96. B's first-purchase catches 2/17/27 vs A's 1/6/10.
+- Looked at after the run (nothing changed because of it): 776 of B's top 886 test rows
+  are one card ID (1,453 rows, no fraud) with hour/day counts beyond train's maximum.
+  Consequence for step 10: the B watchlist gets a per-card cap.
+- Not rerun: the chart's "random" label overlaps the curves; cosmetic, so left.

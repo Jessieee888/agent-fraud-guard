@@ -147,6 +147,20 @@ real buyers.
   "B finds nothing".
 - Labels were also used to choose B's settings and lines (validation only), so the chosen B
   is not entirely label-free. A shop with no labels could run B but not measure it this way.
+- On the test split, 776 of B's 886 most unusual checkouts were one card ID with a burst
+  of checkouts beyond anything in train, and none of them was labeled fraud (top 1%
+  precision 0.2%, validation 10%). Unusual is not fraud, and one busy entity can fill an
+  anomaly list on its own. The card ID is an approximation, so that "card" may be several
+  buyers merged.
+
+## Test results (step 9.4)
+- Model A was weaker on test than on validation: PR-AUC 0.143 vs 0.189, precision at the
+  hold line 16.1% vs 18.8%, recall 32.4% vs 36.1%. Validation was used for tuning, early
+  stopping and thresholds, so it was optimistic; the test number is the one to quote.
+- The block tier (score 0.5 and up) was 80.8% fraud on validation but 41.5% on test (53
+  checkouts). Blocking is less safe than validation suggested; the appeal path matters.
+- The test split covers one month (days 152 to 183) of 2019 data; bootstrap ranges cover
+  row sampling, not a different month or a different shop.
 
 ## Cost assumptions
 - Step 6 picked the confirm tier as if an extra question catches fraud; step 9 counts a

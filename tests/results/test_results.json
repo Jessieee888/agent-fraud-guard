@@ -1,0 +1,885 @@
+{
+  "step": "9.4, the one-time test evaluation",
+  "run_on": "2026-12-22",
+  "frozen": {
+    "model_a.txt": "1bc8657b834a",
+    "thresholds.json": "2414ab6c44f0",
+    "model_b.joblib": "deb07737dc20"
+  },
+  "git": {
+    "commit": "fd6df05b3f82d3421820d194fbda8da27d4e45ba",
+    "uncommitted_changes": true
+  },
+  "libraries": {
+    "lightgbm": "4.7.0",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "scikit-learn": "1.10.0",
+    "python": "3.12.10"
+  },
+  "tiers": {
+    "confirm": 0.04804646756075366,
+    "hold": 0.09303189924753058,
+    "block": 0.5
+  },
+  "b_lines_from_validation": {
+    "A+B 1 (all checkouts)": {
+      "line": null,
+      "change": 0.0,
+      "raised": 0
+    },
+    "A+B 2 (first purchases)": {
+      "line": null,
+      "change": 0.0,
+      "raised": 0
+    }
+  },
+  "cost_table": {
+    "fraud_allowed_or_confirmed": 1.0,
+    "real_buyer_confirm": 0.05,
+    "real_buyer_hold_or_block": 0.1
+  },
+  "bootstrap": {
+    "runs": 1000,
+    "seed": 0,
+    "kind": "rows, with replacement"
+  },
+  "validation": {
+    "split": "validation",
+    "rows": 88581,
+    "fraud": 3042,
+    "fraud_rate": 0.03434145019812375,
+    "days": [
+      120.8,
+      152.2
+    ],
+    "first_purchase_share": 0.033110938011537465,
+    "scores": {
+      "logistic": {
+        "pr_auc": 0.06395890859781264,
+        "random": 0.03434145019812375,
+        "lift": 1.8624405267925188,
+        "pr_auc_clean_id": 0.03474710393592901,
+        "random_clean_id": 0.023852465262783548,
+        "recall_at_precision_0.5": 0.0,
+        "top": {
+          "1%": {
+            "flagged": 886,
+            "fraud": 92,
+            "precision": 0.1038374717832957,
+            "recall": 0.030243261012491782
+          },
+          "3.5%": {
+            "flagged": 3100,
+            "fraud": 312,
+            "precision": 0.10064516129032258,
+            "recall": 0.10256410256410256
+          },
+          "10%": {
+            "flagged": 8858,
+            "fraud": 690,
+            "precision": 0.07789568751411154,
+            "recall": 0.22682445759368836
+          }
+        }
+      },
+      "A": {
+        "pr_auc": 0.18901930329318994,
+        "random": 0.03434145019812375,
+        "lift": 5.504115353390552,
+        "pr_auc_clean_id": 0.1020240409124621,
+        "random_clean_id": 0.023852465262783548,
+        "recall_at_precision_0.5": 0.061472715318869164,
+        "top": {
+          "1%": {
+            "flagged": 886,
+            "fraud": 348,
+            "precision": 0.3927765237020316,
+            "recall": 0.11439842209072978
+          },
+          "3.5%": {
+            "flagged": 3100,
+            "fraud": 732,
+            "precision": 0.2361290322580645,
+            "recall": 0.2406311637080868
+          },
+          "10%": {
+            "flagged": 8858,
+            "fraud": 1332,
+            "precision": 0.1503725445924588,
+            "recall": 0.4378698224852071
+          }
+        }
+      },
+      "B": {
+        "pr_auc": 0.0639445130281747,
+        "random": 0.03434145019812375,
+        "lift": 1.8620213374584953,
+        "pr_auc_clean_id": 0.04576814839335697,
+        "random_clean_id": 0.023852465262783548,
+        "recall_at_precision_0.5": 0.0,
+        "top": {
+          "1%": {
+            "flagged": 886,
+            "fraud": 89,
+            "precision": 0.10045146726862303,
+            "recall": 0.02925706771860618
+          },
+          "3.5%": {
+            "flagged": 3100,
+            "fraud": 266,
+            "precision": 0.08580645161290322,
+            "recall": 0.08744247205785667
+          },
+          "10%": {
+            "flagged": 8858,
+            "fraud": 667,
+            "precision": 0.07529916459697449,
+            "recall": 0.21926364234056542
+          }
+        }
+      },
+      "distance": {
+        "pr_auc": 0.06249973170680059,
+        "random": 0.03434145019812375,
+        "lift": 1.8199502742669638,
+        "pr_auc_clean_id": 0.043588025419048035,
+        "random_clean_id": 0.023852465262783548,
+        "recall_at_precision_0.5": 0.0,
+        "top": {
+          "1%": {
+            "flagged": 886,
+            "fraud": 58,
+            "precision": 0.0654627539503386,
+            "recall": 0.0190664036817883
+          },
+          "3.5%": {
+            "flagged": 3100,
+            "fraud": 266,
+            "precision": 0.08580645161290322,
+            "recall": 0.08744247205785667
+          },
+          "10%": {
+            "flagged": 8858,
+            "fraud": 690,
+            "precision": 0.07789568751411154,
+            "recall": 0.22682445759368836
+          }
+        }
+      }
+    },
+    "actions": {
+      "A": {
+        "stopped": {
+          "flagged": 5847,
+          "flag_rate": 0.06600738307311951,
+          "precision": 0.1879596374208996,
+          "recall": 0.361275476660092,
+          "confusion": {
+            "fraud_stopped": 1099,
+            "real_buyers_stopped": 4748,
+            "fraud_let_through": 1943,
+            "real_buyers_let_through": 80791
+          }
+        },
+        "per_action": {
+          "allow": {
+            "rows": 74886,
+            "share_of_rows": 0.8453957394926678,
+            "fraud": 1398,
+            "precision": 0.01866837593141575,
+            "share_of_fraud": 0.45956607495069035
+          },
+          "confirm": {
+            "rows": 7848,
+            "share_of_rows": 0.08859687743421275,
+            "fraud": 545,
+            "precision": 0.06944444444444445,
+            "share_of_fraud": 0.17915844838921763
+          },
+          "hold": {
+            "rows": 5795,
+            "share_of_rows": 0.06542034973639946,
+            "fraud": 1057,
+            "precision": 0.1823986194995686,
+            "share_of_fraud": 0.34746877054569364
+          },
+          "block": {
+            "rows": 52,
+            "share_of_rows": 0.0005870333367200641,
+            "fraud": 42,
+            "precision": 0.8076923076923077,
+            "share_of_fraud": 0.013806706114398421
+          }
+        },
+        "cost": 2782.9500000000003
+      },
+      "A+B 1 (all checkouts)": {
+        "stopped": {
+          "flagged": 5847,
+          "flag_rate": 0.06600738307311951,
+          "precision": 0.1879596374208996,
+          "recall": 0.361275476660092,
+          "confusion": {
+            "fraud_stopped": 1099,
+            "real_buyers_stopped": 4748,
+            "fraud_let_through": 1943,
+            "real_buyers_let_through": 80791
+          }
+        },
+        "per_action": {
+          "allow": {
+            "rows": 74886,
+            "share_of_rows": 0.8453957394926678,
+            "fraud": 1398,
+            "precision": 0.01866837593141575,
+            "share_of_fraud": 0.45956607495069035
+          },
+          "confirm": {
+            "rows": 7848,
+            "share_of_rows": 0.08859687743421275,
+            "fraud": 545,
+            "precision": 0.06944444444444445,
+            "share_of_fraud": 0.17915844838921763
+          },
+          "hold": {
+            "rows": 5795,
+            "share_of_rows": 0.06542034973639946,
+            "fraud": 1057,
+            "precision": 0.1823986194995686,
+            "share_of_fraud": 0.34746877054569364
+          },
+          "block": {
+            "rows": 52,
+            "share_of_rows": 0.0005870333367200641,
+            "fraud": 42,
+            "precision": 0.8076923076923077,
+            "share_of_fraud": 0.013806706114398421
+          }
+        },
+        "cost": 2782.9500000000003
+      },
+      "A+B 2 (first purchases)": {
+        "stopped": {
+          "flagged": 5847,
+          "flag_rate": 0.06600738307311951,
+          "precision": 0.1879596374208996,
+          "recall": 0.361275476660092,
+          "confusion": {
+            "fraud_stopped": 1099,
+            "real_buyers_stopped": 4748,
+            "fraud_let_through": 1943,
+            "real_buyers_let_through": 80791
+          }
+        },
+        "per_action": {
+          "allow": {
+            "rows": 74886,
+            "share_of_rows": 0.8453957394926678,
+            "fraud": 1398,
+            "precision": 0.01866837593141575,
+            "share_of_fraud": 0.45956607495069035
+          },
+          "confirm": {
+            "rows": 7848,
+            "share_of_rows": 0.08859687743421275,
+            "fraud": 545,
+            "precision": 0.06944444444444445,
+            "share_of_fraud": 0.17915844838921763
+          },
+          "hold": {
+            "rows": 5795,
+            "share_of_rows": 0.06542034973639946,
+            "fraud": 1057,
+            "precision": 0.1823986194995686,
+            "share_of_fraud": 0.34746877054569364
+          },
+          "block": {
+            "rows": 52,
+            "share_of_rows": 0.0005870333367200641,
+            "fraud": 42,
+            "precision": 0.8076923076923077,
+            "share_of_fraud": 0.013806706114398421
+          }
+        },
+        "cost": 2782.9500000000003
+      }
+    }
+  },
+  "validation_bootstrap": {
+    "pr_auc A": {
+      "low": 0.17633069784160843,
+      "high": 0.20443507855451817
+    },
+    "pr_auc logistic": {
+      "low": 0.06047837097380047,
+      "high": 0.06807750828161054
+    },
+    "pr_auc B": {
+      "low": 0.060505123726238424,
+      "high": 0.06802589980449325
+    },
+    "pr_auc distance": {
+      "low": 0.05913241259126203,
+      "high": 0.06643101692622014
+    },
+    "precision A": {
+      "low": 0.17877719806355455,
+      "high": 0.19843100880086814
+    },
+    "recall A": {
+      "low": 0.3445300834431269,
+      "high": 0.3786885672115476
+    },
+    "cost A": {
+      "low": 2699.74375,
+      "high": 2865.07875
+    },
+    "precision A+B 1 (all checkouts)": {
+      "low": 0.17877719806355455,
+      "high": 0.19843100880086814
+    },
+    "recall A+B 1 (all checkouts)": {
+      "low": 0.3445300834431269,
+      "high": 0.3786885672115476
+    },
+    "cost A+B 1 (all checkouts)": {
+      "low": 2699.74375,
+      "high": 2865.07875
+    },
+    "precision A+B 2 (first purchases)": {
+      "low": 0.17877719806355455,
+      "high": 0.19843100880086814
+    },
+    "recall A+B 2 (first purchases)": {
+      "low": 0.3445300834431269,
+      "high": 0.3786885672115476
+    },
+    "cost A+B 2 (first purchases)": {
+      "low": 2699.74375,
+      "high": 2865.07875
+    },
+    "pr_auc A minus logistic": {
+      "low": 0.11278841488668226,
+      "high": 0.1379107273174429
+    },
+    "pr_auc A minus B": {
+      "low": 0.11323419321899346,
+      "high": 0.1384617749178707
+    },
+    "pr_auc A minus distance": {
+      "low": 0.11460819242311925,
+      "high": 0.13992779903803332
+    },
+    "cost A+B 1 (all checkouts) minus A": {
+      "low": 0.0,
+      "high": 0.0
+    },
+    "cost A+B 2 (first purchases) minus A": {
+      "low": 0.0,
+      "high": 0.0
+    }
+  },
+  "validation_extra_flags": [
+    {
+      "extra_flags": "+1.0%",
+      "k": 886,
+      "picked_by": "A's next rows",
+      "fraud_caught": 70,
+      "real_buyers_flagged": 816,
+      "fraud_on_first_purchases": 0,
+      "fraud_on_repeat_buyers": 70
+    },
+    {
+      "extra_flags": "+1.0%",
+      "k": 886,
+      "picked_by": "B",
+      "fraud_caught": 42,
+      "real_buyers_flagged": 844,
+      "fraud_on_first_purchases": 23,
+      "fraud_on_repeat_buyers": 19
+    },
+    {
+      "extra_flags": "+1.0%",
+      "k": 886,
+      "picked_by": "distance",
+      "fraud_caught": 24,
+      "real_buyers_flagged": 862,
+      "fraud_on_first_purchases": 12,
+      "fraud_on_repeat_buyers": 12
+    },
+    {
+      "extra_flags": "+2.0%",
+      "k": 1772,
+      "picked_by": "A's next rows",
+      "fraud_caught": 142,
+      "real_buyers_flagged": 1630,
+      "fraud_on_first_purchases": 3,
+      "fraud_on_repeat_buyers": 139
+    },
+    {
+      "extra_flags": "+2.0%",
+      "k": 1772,
+      "picked_by": "B",
+      "fraud_caught": 81,
+      "real_buyers_flagged": 1691,
+      "fraud_on_first_purchases": 35,
+      "fraud_on_repeat_buyers": 46
+    },
+    {
+      "extra_flags": "+2.0%",
+      "k": 1772,
+      "picked_by": "distance",
+      "fraud_caught": 75,
+      "real_buyers_flagged": 1697,
+      "fraud_on_first_purchases": 27,
+      "fraud_on_repeat_buyers": 48
+    },
+    {
+      "extra_flags": "+3.5%",
+      "k": 3100,
+      "picked_by": "A's next rows",
+      "fraud_caught": 237,
+      "real_buyers_flagged": 2863,
+      "fraud_on_first_purchases": 9,
+      "fraud_on_repeat_buyers": 228
+    },
+    {
+      "extra_flags": "+3.5%",
+      "k": 3100,
+      "picked_by": "B",
+      "fraud_caught": 132,
+      "real_buyers_flagged": 2968,
+      "fraud_on_first_purchases": 46,
+      "fraud_on_repeat_buyers": 86
+    },
+    {
+      "extra_flags": "+3.5%",
+      "k": 3100,
+      "picked_by": "distance",
+      "fraud_caught": 121,
+      "real_buyers_flagged": 2979,
+      "fraud_on_first_purchases": 35,
+      "fraud_on_repeat_buyers": 86
+    }
+  ],
+  "test": {
+    "split": "test",
+    "rows": 88581,
+    "fraud": 3083,
+    "fraud_rate": 0.03480430340592226,
+    "days": [
+      152.2,
+      183.0
+    ],
+    "first_purchase_share": 0.03363023673248214,
+    "scores": {
+      "logistic": {
+        "pr_auc": 0.05927310616476184,
+        "random": 0.03480430340592226,
+        "lift": 1.7030395774183487,
+        "pr_auc_clean_id": 0.029765453131030163,
+        "random_clean_id": 0.023013225843839743,
+        "recall_at_precision_0.5": 0.0,
+        "top": {
+          "1%": {
+            "flagged": 886,
+            "fraud": 68,
+            "precision": 0.07674943566591422,
+            "recall": 0.022056438533895557
+          },
+          "3.5%": {
+            "flagged": 3100,
+            "fraud": 249,
+            "precision": 0.08032258064516129,
+            "recall": 0.08076548816088226
+          },
+          "10%": {
+            "flagged": 8858,
+            "fraud": 647,
+            "precision": 0.0730413185820727,
+            "recall": 0.20986052546221212
+          }
+        }
+      },
+      "A": {
+        "pr_auc": 0.14256045022365083,
+        "random": 0.03480430340592226,
+        "lift": 4.096058138586187,
+        "pr_auc_clean_id": 0.06506093607484478,
+        "random_clean_id": 0.023013225843839743,
+        "recall_at_precision_0.5": 0.0042166720726565035,
+        "top": {
+          "1%": {
+            "flagged": 886,
+            "fraud": 264,
+            "precision": 0.2979683972911964,
+            "recall": 0.08563087901394745
+          },
+          "3.5%": {
+            "flagged": 3100,
+            "fraud": 641,
+            "precision": 0.2067741935483871,
+            "recall": 0.20791436912098604
+          },
+          "10%": {
+            "flagged": 8858,
+            "fraud": 1231,
+            "precision": 0.1389704222172048,
+            "recall": 0.39928640934155046
+          }
+        }
+      },
+      "B": {
+        "pr_auc": 0.05344486717850919,
+        "random": 0.03480430340592226,
+        "lift": 1.5355821535969907,
+        "pr_auc_clean_id": 0.03166724280189185,
+        "random_clean_id": 0.023013225843839743,
+        "recall_at_precision_0.5": 0.0,
+        "top": {
+          "1%": {
+            "flagged": 886,
+            "fraud": 2,
+            "precision": 0.002257336343115124,
+            "recall": 0.0006487187804086928
+          },
+          "3.5%": {
+            "flagged": 3100,
+            "fraud": 104,
+            "precision": 0.03354838709677419,
+            "recall": 0.03373337658125203
+          },
+          "10%": {
+            "flagged": 8858,
+            "fraud": 576,
+            "precision": 0.06502596522917137,
+            "recall": 0.18683100875770353
+          }
+        }
+      },
+      "distance": {
+        "pr_auc": 0.054525836999287654,
+        "random": 0.03480430340592226,
+        "lift": 1.5666406640395394,
+        "pr_auc_clean_id": 0.031970196115257865,
+        "random_clean_id": 0.023013225843839743,
+        "recall_at_precision_0.5": 0.0,
+        "top": {
+          "1%": {
+            "flagged": 886,
+            "fraud": 2,
+            "precision": 0.002257336343115124,
+            "recall": 0.0006487187804086928
+          },
+          "3.5%": {
+            "flagged": 3100,
+            "fraud": 122,
+            "precision": 0.03935483870967742,
+            "recall": 0.03957184560493026
+          },
+          "10%": {
+            "flagged": 8858,
+            "fraud": 604,
+            "precision": 0.06818694965003387,
+            "recall": 0.19591307168342523
+          }
+        }
+      }
+    },
+    "actions": {
+      "A": {
+        "stopped": {
+          "flagged": 6209,
+          "flag_rate": 0.0700940382249015,
+          "precision": 0.16105653084232566,
+          "recall": 0.3243593902043464,
+          "confusion": {
+            "fraud_stopped": 1000,
+            "real_buyers_stopped": 5209,
+            "fraud_let_through": 2083,
+            "real_buyers_let_through": 80289
+          }
+        },
+        "per_action": {
+          "allow": {
+            "rows": 73612,
+            "share_of_rows": 0.8310134227430261,
+            "fraud": 1460,
+            "precision": 0.019833722762593056,
+            "share_of_fraud": 0.47356470969834574
+          },
+          "confirm": {
+            "rows": 8760,
+            "share_of_rows": 0.09889253903207235,
+            "fraud": 623,
+            "precision": 0.07111872146118721,
+            "share_of_fraud": 0.2020759000973078
+          },
+          "hold": {
+            "rows": 6156,
+            "share_of_rows": 0.0694957157855522,
+            "fraud": 978,
+            "precision": 0.15886939571150097,
+            "share_of_fraud": 0.3172234836198508
+          },
+          "block": {
+            "rows": 53,
+            "share_of_rows": 0.0005983224393492961,
+            "fraud": 22,
+            "precision": 0.41509433962264153,
+            "share_of_fraud": 0.007135906584495621
+          }
+        },
+        "cost": 3010.75
+      },
+      "A+B 1 (all checkouts)": {
+        "stopped": {
+          "flagged": 6209,
+          "flag_rate": 0.0700940382249015,
+          "precision": 0.16105653084232566,
+          "recall": 0.3243593902043464,
+          "confusion": {
+            "fraud_stopped": 1000,
+            "real_buyers_stopped": 5209,
+            "fraud_let_through": 2083,
+            "real_buyers_let_through": 80289
+          }
+        },
+        "per_action": {
+          "allow": {
+            "rows": 73612,
+            "share_of_rows": 0.8310134227430261,
+            "fraud": 1460,
+            "precision": 0.019833722762593056,
+            "share_of_fraud": 0.47356470969834574
+          },
+          "confirm": {
+            "rows": 8760,
+            "share_of_rows": 0.09889253903207235,
+            "fraud": 623,
+            "precision": 0.07111872146118721,
+            "share_of_fraud": 0.2020759000973078
+          },
+          "hold": {
+            "rows": 6156,
+            "share_of_rows": 0.0694957157855522,
+            "fraud": 978,
+            "precision": 0.15886939571150097,
+            "share_of_fraud": 0.3172234836198508
+          },
+          "block": {
+            "rows": 53,
+            "share_of_rows": 0.0005983224393492961,
+            "fraud": 22,
+            "precision": 0.41509433962264153,
+            "share_of_fraud": 0.007135906584495621
+          }
+        },
+        "cost": 3010.75
+      },
+      "A+B 2 (first purchases)": {
+        "stopped": {
+          "flagged": 6209,
+          "flag_rate": 0.0700940382249015,
+          "precision": 0.16105653084232566,
+          "recall": 0.3243593902043464,
+          "confusion": {
+            "fraud_stopped": 1000,
+            "real_buyers_stopped": 5209,
+            "fraud_let_through": 2083,
+            "real_buyers_let_through": 80289
+          }
+        },
+        "per_action": {
+          "allow": {
+            "rows": 73612,
+            "share_of_rows": 0.8310134227430261,
+            "fraud": 1460,
+            "precision": 0.019833722762593056,
+            "share_of_fraud": 0.47356470969834574
+          },
+          "confirm": {
+            "rows": 8760,
+            "share_of_rows": 0.09889253903207235,
+            "fraud": 623,
+            "precision": 0.07111872146118721,
+            "share_of_fraud": 0.2020759000973078
+          },
+          "hold": {
+            "rows": 6156,
+            "share_of_rows": 0.0694957157855522,
+            "fraud": 978,
+            "precision": 0.15886939571150097,
+            "share_of_fraud": 0.3172234836198508
+          },
+          "block": {
+            "rows": 53,
+            "share_of_rows": 0.0005983224393492961,
+            "fraud": 22,
+            "precision": 0.41509433962264153,
+            "share_of_fraud": 0.007135906584495621
+          }
+        },
+        "cost": 3010.75
+      }
+    }
+  },
+  "test_bootstrap": {
+    "pr_auc A": {
+      "low": 0.13213813600236882,
+      "high": 0.15431342808109597
+    },
+    "pr_auc logistic": {
+      "low": 0.056295538268912385,
+      "high": 0.06272470629884559
+    },
+    "pr_auc B": {
+      "low": 0.0508691115067612,
+      "high": 0.056220203372166475
+    },
+    "pr_auc distance": {
+      "low": 0.05189284499129581,
+      "high": 0.05729871338599953
+    },
+    "precision A": {
+      "low": 0.15210596850792646,
+      "high": 0.1697071486348696
+    },
+    "recall A": {
+      "low": 0.308083896955788,
+      "high": 0.3398312826510721
+    },
+    "cost A": {
+      "low": 2930.0787500000006,
+      "high": 3106.45125
+    },
+    "precision A+B 1 (all checkouts)": {
+      "low": 0.15210596850792646,
+      "high": 0.1697071486348696
+    },
+    "recall A+B 1 (all checkouts)": {
+      "low": 0.308083896955788,
+      "high": 0.3398312826510721
+    },
+    "cost A+B 1 (all checkouts)": {
+      "low": 2930.0787500000006,
+      "high": 3106.45125
+    },
+    "precision A+B 2 (first purchases)": {
+      "low": 0.15210596850792646,
+      "high": 0.1697071486348696
+    },
+    "recall A+B 2 (first purchases)": {
+      "low": 0.308083896955788,
+      "high": 0.3398312826510721
+    },
+    "cost A+B 2 (first purchases)": {
+      "low": 2930.0787500000006,
+      "high": 3106.45125
+    },
+    "pr_auc A minus logistic": {
+      "low": 0.07380322868710808,
+      "high": 0.09383814367038848
+    },
+    "pr_auc A minus B": {
+      "low": 0.07980843771810162,
+      "high": 0.10002279165963485
+    },
+    "pr_auc A minus distance": {
+      "low": 0.07866470806737476,
+      "high": 0.09887476886275182
+    },
+    "cost A+B 1 (all checkouts) minus A": {
+      "low": 0.0,
+      "high": 0.0
+    },
+    "cost A+B 2 (first purchases) minus A": {
+      "low": 0.0,
+      "high": 0.0
+    }
+  },
+  "test_extra_flags": [
+    {
+      "extra_flags": "+1.0%",
+      "k": 886,
+      "picked_by": "A's next rows",
+      "fraud_caught": 75,
+      "real_buyers_flagged": 811,
+      "fraud_on_first_purchases": 1,
+      "fraud_on_repeat_buyers": 74
+    },
+    {
+      "extra_flags": "+1.0%",
+      "k": 886,
+      "picked_by": "B",
+      "fraud_caught": 4,
+      "real_buyers_flagged": 882,
+      "fraud_on_first_purchases": 2,
+      "fraud_on_repeat_buyers": 2
+    },
+    {
+      "extra_flags": "+1.0%",
+      "k": 886,
+      "picked_by": "distance",
+      "fraud_caught": 2,
+      "real_buyers_flagged": 884,
+      "fraud_on_first_purchases": 2,
+      "fraud_on_repeat_buyers": 0
+    },
+    {
+      "extra_flags": "+2.0%",
+      "k": 1772,
+      "picked_by": "A's next rows",
+      "fraud_caught": 167,
+      "real_buyers_flagged": 1605,
+      "fraud_on_first_purchases": 6,
+      "fraud_on_repeat_buyers": 161
+    },
+    {
+      "extra_flags": "+2.0%",
+      "k": 1772,
+      "picked_by": "B",
+      "fraud_caught": 36,
+      "real_buyers_flagged": 1736,
+      "fraud_on_first_purchases": 17,
+      "fraud_on_repeat_buyers": 19
+    },
+    {
+      "extra_flags": "+2.0%",
+      "k": 1772,
+      "picked_by": "distance",
+      "fraud_caught": 39,
+      "real_buyers_flagged": 1733,
+      "fraud_on_first_purchases": 14,
+      "fraud_on_repeat_buyers": 25
+    },
+    {
+      "extra_flags": "+3.5%",
+      "k": 3100,
+      "picked_by": "A's next rows",
+      "fraud_caught": 263,
+      "real_buyers_flagged": 2837,
+      "fraud_on_first_purchases": 10,
+      "fraud_on_repeat_buyers": 253
+    },
+    {
+      "extra_flags": "+3.5%",
+      "k": 3100,
+      "picked_by": "B",
+      "fraud_caught": 94,
+      "real_buyers_flagged": 3006,
+      "fraud_on_first_purchases": 27,
+      "fraud_on_repeat_buyers": 67
+    },
+    {
+      "extra_flags": "+3.5%",
+      "k": 3100,
+      "picked_by": "distance",
+      "fraud_caught": 96,
+      "real_buyers_flagged": 3004,
+      "fraud_on_first_purchases": 21,
+      "fraud_on_repeat_buyers": 75
+    }
+  ]
+}
