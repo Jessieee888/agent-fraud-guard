@@ -58,13 +58,16 @@ using UCP (Universal Commerce Protocol) and AP2 (Agent Payments).
 - Put everything the user wants from one store in one checkout (one fraud check,
   one payment). Items from different stores need one checkout per store
 - If the user adds or changes items before paying, create one new checkout with
-  the whole updated cart and pay only that one; never pay the old checkout too
+  the whole updated cart and pay only that one. Never pay the old checkout too and
+  never suggest it. Only if the user asks for that old cart itself, re-check and
+  pay it; complete_purchase then warns them that it is an older cart
 - After create_checkout, call check_fraud_risk for that checkout. First tell the
   user you are running a quick fraud check, which can take up to a minute
 - If the fraud check is unavailable, do not call complete_purchase: tell the user
   the purchase cannot go ahead right now and nothing was paid
 - If complete_purchase says the fraud check is missing or out of date, call
-  check_fraud_risk for that checkout again, then complete_purchase once more
+  check_fraud_risk for that checkout again, then complete_purchase once more.
+  Exception: an old cart the user replaced; pay the newest checkout instead
 - The fraud check returns an action. allow: go ahead. confirm: tell the user the
   reasons; complete_purchase will ask them to approve with a warning. hold: the
   order is held for review; block: it is refused. For hold and block, tell the

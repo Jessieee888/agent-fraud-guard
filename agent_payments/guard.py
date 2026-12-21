@@ -12,6 +12,8 @@ before anything is signed or paid, and refuses unless all of these hold:
 3. the store's total now equals the checked total ("total_changed")
 4. the buyer created no other checkout after the check ("stale")
 (A failed check leaves no record, so it counts as "missing".)
+A re-check fixes "stale". An older cart the buyer replaced at the same store can
+then be paid, but only after a warned approval question (newer_checkout).
 No time limit: with no new checkouts only time passes, which makes a buyer
 look calmer, so an older check overestimates risk (docs/decisions.md).
 """
@@ -39,6 +41,23 @@ def created_entry(buyer_id: str, checkout_id: str) -> dict | None:
     """
     rows = store_log.history(buyer_id, before_ts=float("inf"), events=("checkout_created",))
     return next((row for row in rows if row["checkout_id"] == checkout_id), None)
+
+
+def newer_checkout(buyer_id: str, merchant_url: str, checkout_id: str) -> dict | None:
+    """The newest checkout this buyer created at this store after this one, or None.
+
+    A replaced cart: the buyer changed the cart and a new checkout was made.
+    Paying the old one is allowed, but complete_purchase warns the human in the
+    approval question (decided after step 6.4, docs/decisions.md). Order in the
+    log decides "after", not timestamps.
+    """
+    rows = store_log.history(buyer_id, before_ts=float("inf"), events=("checkout_created",))
+    ids = [row["checkout_id"] for row in rows]
+    if checkout_id not in ids:
+        return None
+    later = [row for row in rows[ids.index(checkout_id) + 1:]
+             if row["merchant_url"] == merchant_url and row["checkout_id"] != checkout_id]
+    return later[-1] if later else None
 
 
 def record_check(tool_context, *, merchant_url: str, checkout_id: str, total: int,

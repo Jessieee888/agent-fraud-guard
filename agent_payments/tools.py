@@ -379,15 +379,30 @@ def _money(cents: int) -> str:
     return f"${cents / 100:,.2f}"
 
 
-def _approval_question(checkout: dict, record: dict, merchant_url: str) -> str:
-    """The question the human answers before paying (with the warning for confirm)."""
+REPLACED_WARNING = ("You started a newer cart at {store} after this one ({items}, {total}). "
+                    "This older cart would be paid as well.")
+
+
+def _approval_question(checkout: dict, record: dict, merchant_url: str,
+                       newer: dict | None = None) -> str:
+    """The question the human answers before paying.
+
+    With a warning for confirm (the reasons) and for an older cart the buyer
+    replaced at this store (newer: guard.newer_checkout's row), or both.
+    """
     lines = ", ".join(f"{line['quantity']} x {line['item']['title']}"
                       for line in checkout["line_items"])
     store = STORE_NAMES.get(merchant_url, merchant_url)
     question = f"Approve paying {_money(_total(checkout))} at {store} for {lines}?"
+    warnings = []
     if record["action"] == "confirm":
-        reasons = _reasons("confirm", record["score"], record["rule_hits"])
-        question = "WARNING: " + " ".join(reasons) + "\n" + question[:-1] + " anyway?"
+        warnings += _reasons("confirm", record["score"], record["rule_hits"])
+    if newer is not None:
+        items = ", ".join(f"{i['quantity']} x {i['product']}" for i in newer["items"])
+        warnings.append(REPLACED_WARNING.format(store=store, items=items,
+                                                total=_money(newer["amount"])))
+    if warnings:
+        question = "WARNING: " + " ".join(warnings) + "\n" + question[:-1] + " anyway?"
     return question
 
 
@@ -395,8 +410,9 @@ GUARD_NEXT_STEP = {
     "missing": "No valid fraud check exists for this checkout. Call check_fraud_risk "
                "for it, then complete_purchase again.",
     "stale": "The buyer created another checkout after the fraud check, so it is out "
-             "of date. Call check_fraud_risk for this checkout again, then "
-             "complete_purchase again.",
+             "of date. If this is an older cart the user replaced, do not pay it: pay "
+             "only the newest checkout, unless the user asked for this one. Otherwise "
+             "call check_fraud_risk for this checkout again, then complete_purchase again.",
     "used": "This fraud check was already used for a payment attempt. Do not pay "
             "again on your own. If an earlier attempt failed and the user wants to "
             "try again, call check_fraud_risk first.",
@@ -425,7 +441,8 @@ async def complete_purchase(
     """Complete purchase with AP2 payment authorization.
 
     The user is asked to approve the payment first (with a warning if the fraud
-    check asked for one). Held or blocked orders are refused. If this returns an
+    check asked for one, or if this is an older cart they replaced). Held or
+    blocked orders are refused. If this returns an
     error, nothing was paid: tell the user what went wrong. Do not start a new
     checkout to retry on your own.
 
@@ -468,8 +485,11 @@ async def complete_purchase(
     #    runs again on that second run.
     answer = getattr(tool_context, "tool_confirmation", None)
     if answer is None:
+        # An older cart the buyer replaced may still be paid, but the human is
+        # warned (the prompt alone could be ignored or injected).
+        newer = guard.newer_checkout(tool_context.user_id, merchant_url, checkout_id)
         tool_context.request_confirmation(
-            hint=_approval_question(checkout, record, merchant_url))
+            hint=_approval_question(checkout, record, merchant_url, newer))
         return json.dumps({"status": "awaiting_user_approval", "paid": False})
     if not answer.confirmed:
         # Nothing signed or sent: the fraud check stays valid (asking again asks again).

@@ -299,3 +299,106 @@ def test_held_order_with_a_broken_review_log_fails_closed(monkeypatch, review_lo
     check, (pay,), _, sold, _, _ = flow(answers=(True,))
     assert check["fraud_check"] == "unavailable" and check["paid"] is False
     assert pay["fraud_check"] == "missing" and sold == 0
+
+
+# --- an older cart the buyer replaced (decided after 6.4) --------------------------------
+# Paying it is allowed, but the approval question warns the human. Code, not the prompt.
+
+LANTERN = "http://localhost:8082"
+
+
+def carts(steps, buyer="alice"):
+    """Run steps against fresh stores: ("create", name, url, variant, qty),
+    ("check", name), ("pay", name, answer). Returns (replies, ctx)."""
+    ctx = ToolCtx(buyer, approved=None)
+
+    async def main():
+        ids, urls, replies = {}, {}, []
+        async with in_memory_stores():
+            await tools.discover_stores()
+            for step in steps:
+                if step[0] == "create":
+                    _, name, url, variant, qty = step
+                    co = json.loads(await tools.create_checkout(
+                        url, [{"variant_id": variant, "quantity": qty}], ctx))
+                    ids[name], urls[name] = co["id"], url
+                    replies.append(co)
+                elif step[0] == "check":
+                    replies.append(json.loads(await tools.check_fraud_risk(
+                        ids[step[1]], urls[step[1]], ctx)))
+                else:
+                    ctx.approved = step[2]
+                    replies.append(json.loads(await tools.complete_purchase(
+                        ids[step[1]], urls[step[1]], ctx)))
+        return replies
+    return asyncio.run(main()), ctx
+
+
+OLD_WARNING = ("WARNING: You started a newer cart at Harbor Goods after this one "
+               "(2 x Phone Case (Black), $28.05). This older cart would be paid as well.\n"
+               "Approve paying $14.02 at Harbor Goods for 1 x Phone Case (Black) anyway?")
+
+
+def test_paying_a_replaced_cart_warns_then_pays_on_yes(monkeypatch):
+    fake_api(monkeypatch, "allow")
+    replies, ctx = carts([("create", "old", HARBOR, CASES, 1), ("create", "new", HARBOR, CASES, 2),
+                          ("check", "old"), ("pay", "old", None), ("pay", "old", True)])
+    assert replies[-2]["status"] == "awaiting_user_approval"
+    assert ctx.asked == [OLD_WARNING]
+    assert replies[-1]["status"] == "completed"          # her choice: allowed on purpose
+
+
+def test_replaced_cart_answer_no_pays_nothing(monkeypatch):
+    fake_api(monkeypatch, "allow")
+    replies, ctx = carts([("create", "old", HARBOR, CASES, 1), ("create", "new", HARBOR, CASES, 2),
+                          ("check", "old"), ("pay", "old", None), ("pay", "old", False)])
+    assert ctx.asked == [OLD_WARNING]
+    assert replies[-1]["status"] == "not_approved" and completed_rows() == []
+
+
+def test_paying_the_newest_cart_has_no_warning(monkeypatch):
+    fake_api(monkeypatch, "allow")
+    _, ctx = carts([("create", "old", HARBOR, CASES, 1), ("create", "new", HARBOR, CASES, 2),
+                    ("check", "new"), ("pay", "new", None)])
+    assert ctx.asked == ["Approve paying $28.05 at Harbor Goods for 2 x Phone Case (Black)?"]
+
+
+def test_stale_old_cart_recheck_still_warns(monkeypatch):
+    """The case found in review: stale refusal -> re-check -> pay. The re-check makes
+    the score fresh, but the question still says it is an older cart."""
+    fake_api(monkeypatch, "allow")
+    replies, ctx = carts([("create", "old", HARBOR, CASES, 1), ("check", "old"),
+                          ("create", "new", HARBOR, CASES, 2),
+                          ("pay", "old", None),                       # stale
+                          ("check", "old"), ("pay", "old", None)])
+    stale = replies[3]
+    assert stale["fraud_check"] == "stale" and stale["paid"] is False
+    assert "older cart the user replaced, do not pay it" in stale["next_step"]
+    assert ctx.asked == [OLD_WARNING]
+
+
+def test_a_newer_cart_at_another_store_is_no_warning(monkeypatch):
+    fake_api(monkeypatch, "allow")
+    _, ctx = carts([("create", "harbor", HARBOR, CASES, 1),
+                    ("create", "lantern", LANTERN, "usb_cable_1m", 1),
+                    ("check", "harbor"), ("pay", "harbor", None)])
+    assert ctx.asked == ["Approve paying $14.02 at Harbor Goods for 1 x Phone Case (Black)?"]
+
+
+def test_confirm_and_replaced_share_one_warning(monkeypatch):
+    fake_api(monkeypatch, "confirm", score=0.0674)
+    _, ctx = carts([("create", "old", HARBOR, CASES, 1), ("create", "new", HARBOR, CASES, 2),
+                    ("check", "old"), ("pay", "old", None)])
+    (question,) = ctx.asked                              # one question (ADK allows one)
+    assert question.startswith("WARNING: The fraud model rated this order as unusual "
+                               "(risk score 0.067). You started a newer cart at Harbor Goods")
+    assert question.endswith("for 1 x Phone Case (Black) anyway?")
+
+
+def test_newer_checkout_unknown_or_newest_is_none():
+    store_log.record("checkout_created", buyer_id="alice", merchant_url=HARBOR,
+                     checkout_id="chk_1", items=[{"variant_id": CASES, "product": "P", "quantity": 1}],
+                     amount=1)
+    assert guard.newer_checkout("alice", HARBOR, "chk_1") is None      # it is the newest
+    assert guard.newer_checkout("alice", HARBOR, "chk_nope") is None   # not hers
+    assert guard.newer_checkout("bob", HARBOR, "chk_1") is None        # another buyer

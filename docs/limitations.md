@@ -69,5 +69,10 @@ real buyers.
 - Impossible travel cannot be checked: the agent flow has no location data.
 - If the buyer changes the cart before paying, the agent makes a new checkout; the old,
   unpaid one still counts once in the buyer's history (every created checkout counts).
+- An older cart the buyer replaced can still be paid, on purpose: the approval question
+  then starts with a warning ("You started a newer cart at Harbor Goods after this one
+  (...). This older cart would be paid as well.") and the buyer decides. The code does not
+  refuse it, so a buyer who answers yes without reading pays both carts. The warning only
+  compares checkouts at the same store; a newer cart at another store gives no warning.
 - One checkout per store: a cart with items from both mock stores is two checkouts, two
   fraud checks and two payments.
