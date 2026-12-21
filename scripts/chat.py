@@ -37,6 +37,12 @@ def show_tool_result(name, response):
     print(f"   [tool] {name} -> {summarize(response.get('result', response) if isinstance(response, dict) else response)}")
 
 
+def approval_question(call) -> str:
+    """The question complete_purchase asks (with the fraud warning, if any)."""
+    hint = ((call.args or {}).get("toolConfirmation") or {}).get("hint")
+    return hint or "Approve this payment?"
+
+
 async def chat(buyer: str) -> None:
     from google.adk.runners import InMemoryRunner
     from google.genai import types
@@ -84,7 +90,8 @@ async def chat(buyer: str) -> None:
             continue
         pending = await send(types.Content(role="user", parts=[types.Part(text=text)]))
         while pending is not None:
-            answer = (await asyncio.to_thread(input, "Approve this payment? [y/n] ")).strip().lower()
+            print(f"\n{approval_question(pending)}")
+            answer = (await asyncio.to_thread(input, "[y/n] ")).strip().lower()
             pending = await send(types.Content(role="user", parts=[types.Part(
                 function_response=types.FunctionResponse(
                     id=pending.id, name=CONFIRM, response={"confirmed": answer == "y"}))]))

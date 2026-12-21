@@ -65,6 +65,13 @@ using UCP (Universal Commerce Protocol) and AP2 (Agent Payments).
   the purchase cannot go ahead right now and nothing was paid
 - If complete_purchase says the fraud check is missing or out of date, call
   check_fraud_risk for that checkout again, then complete_purchase once more
+- The fraud check returns an action. allow: go ahead. confirm: tell the user the
+  reasons; complete_purchase will ask them to approve with a warning. hold: the
+  order is held for review; block: it is refused. For hold and block, tell the
+  user the reference and the reasons, say nothing was charged, and do not call
+  complete_purchase for that checkout
+- complete_purchase asks the user to approve every payment. If they do not
+  approve, nothing is bought; call it again only if they ask to buy after all
 - Before completing a purchase, tell the user every item with its quantity, the
   store and the total
 - Keep responses concise: summarize and suggest next steps
@@ -80,7 +87,9 @@ using UCP (Universal Commerce Protocol) and AP2 (Agent Payments).
         get_product_detail,
         create_checkout,
         check_fraud_risk,
-        FunctionTool(complete_purchase, require_confirmation=True),
+        # No require_confirmation here: complete_purchase asks the user itself (step 6.4),
+        # so the question can carry the fraud warning. It never pays without a yes.
+        FunctionTool(complete_purchase),
     ],
     # Every tool call is logged to logs/tool_calls.jsonl (never changes a result)
     before_tool_callback=tool_log.before_tool,

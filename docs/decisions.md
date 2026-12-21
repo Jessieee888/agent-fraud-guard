@@ -1113,3 +1113,37 @@ from what the agent really has: amount and the card's (buyer's) history.
   3599 s vs 3600 s, 10 vs 11 items), exact-cart matching in any line order, unpaid rows and
   other buyers ignored, several hits at once, a rule beating a softer API action, a
   stricter API action beating a rule, a broken log failing closed before the model is asked.
+
+## 2026-12-21: The agent acts on the decision (step 6.4)
+- One approval question, not two: ADK 2.16.1 allows one human question per tool call
+  (tested with a scripted model: a second `request_confirmation` in the same call, after
+  the automatic y/n or after the tool's own first question, was silently dropped, and the
+  purchase would hang). Agreed instead: `complete_purchase` asks its own question (no
+  `require_confirmation=True` any more). For confirm the question starts with
+  "WARNING: <reasons>" and ends with "anyway?". It still always asks, and code pays only on
+  a yes. ADK sends the question to the human, never to Gemini.
+- Order in `complete_purchase`: blocked store -> no check record -> store checkout ->
+  guard (used, total changed, stale) -> decision (hold/block refused with the review
+  reference, no question asked; a record without a decision refused) -> approval question
+  -> AP2 verification -> mark used -> pay. Every check runs again when ADK reruns the tool
+  with the answer.
+- "No" means nothing is signed or sent, so the fraud check stays valid (her choice):
+  asking to buy again asks again.
+- `agent_payments/review_log.py` (`logs/reviews.jsonl`, append-only events): a hold opens a
+  review with status `pending`, a block with status `blocked`, at check time (her choice),
+  even if Gemini never tries to pay. One review per checkout: a re-check reuses it. Entries
+  hold the store's items, the total, score, API action, rule hits and final action.
+  Reviewing, appeals (explicit, her choice), the 24 h re-order and notices come in 6.5.
+- Reasons shown to the user: rule reasons; when the model alone raised the action, "The
+  fraud model rated this order as unusual (risk score 0.067)." Model explanations: step 8.
+- An unreadable review log fails closed (check "unavailable").
+- Tests: `tests/test_decision_actions.py` (19). Direct: allow asks once then pays; nothing
+  paid before the answer; confirm from a rule and from the model shows the warning; "no"
+  pays nothing and keeps the check; "no" then "yes" later pays; hold and block refused with
+  a reference even when the user would approve, review entry written with the right
+  status, items and amount; a re-check reuses the review. Through ADK with a model that
+  always tries to pay: the question reaches the human, "no" to the warning pays nothing,
+  hold and block are never asked and never paid.
+- Two older guard tests (stale rule) created checkouts about 1 s apart; the real model
+  holds those (repeats within a minute were 10.5% fraud in IEEE-CIS), so they now use a
+  test fixture that raises the API's tiers for those tests only.

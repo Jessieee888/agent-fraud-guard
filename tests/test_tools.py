@@ -8,7 +8,7 @@ import json
 from types import SimpleNamespace
 
 from google.adk.tools import FunctionTool
-from store_fixtures import in_memory_stores
+from store_fixtures import ToolCtx, in_memory_stores
 
 from agent_payments import merchants, store_log, tools
 from agent_payments.agent import root_agent
@@ -19,7 +19,7 @@ LANTERN = "http://localhost:8082"
 # Stand-in for the ToolContext ADK injects in a real run (only user_id is used)
 def buyer():
     """Stand-in for ADK's ToolContext: the session's buyer and a fresh session state."""
-    return SimpleNamespace(user_id="buyer_a", state={})
+    return ToolCtx("buyer_a")
 
 
 

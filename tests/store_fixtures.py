@@ -39,3 +39,27 @@ async def in_memory_stores(apps=None):
     finally:
         tools._ucp = original
         await ucp.close()
+
+
+class ToolCtx:
+    """Stand-in for ADK's ToolContext in tests that call the tools directly.
+
+    approved=True plays the second run of complete_purchase after the human said
+    yes; False after they said no; None the first run (nothing answered yet), in
+    which the question the tool asks is kept in .asked.
+    """
+
+    def __init__(self, user_id="buyer_a", approved=True):
+        self.user_id = user_id
+        self.state = {}
+        self.asked = []
+        self.approved = approved
+
+    @property
+    def tool_confirmation(self):
+        if self.approved is None:
+            return None
+        return type("Answer", (), {"confirmed": self.approved})()
+
+    def request_confirmation(self, *, hint=None, payload=None):
+        self.asked.append(hint)

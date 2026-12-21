@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 from google.adk.tools import FunctionTool
-from store_fixtures import in_memory_stores
+from store_fixtures import ToolCtx, in_memory_stores
 
 from agent_payments import store_log, tools
 from agent_payments.merchants import create_app
@@ -24,7 +24,7 @@ SUBTOTAL = 7999 + 2 * 1299 + 3 * 1499
 
 def buyer():
     """Stand-in for ADK's ToolContext: one buyer, one fresh session state."""
-    return SimpleNamespace(user_id="buyer_a", state={})
+    return ToolCtx("buyer_a")
 
 
 def run(body, apps=None):

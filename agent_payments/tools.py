@@ -9,9 +9,9 @@ import json
 from google.adk.tools import ToolContext
 from pydantic import BaseModel
 
-from fraud_api.decision import strictest
+from fraud_api.decision import ACTIONS, strictest
 
-from . import fraud_client, guard, rules, store_log
+from . import fraud_client, guard, review_log, rules, store_log
 from .buyer_profile import UnknownBuyer
 from .fraud_features import request_fields
 from .ucp_client import UCPClient
@@ -318,20 +318,77 @@ async def check_fraud_risk(
 
     action = strictest([result.action] + [hit.action for hit in rule_hits])
     hits = [hit.as_dict() for hit in rule_hits]
+    reasons = _reasons(action, result.score, hits)
+    ref = None
+    if action in ("hold", "block"):
+        # Held and blocked orders get a review entry now, even if Gemini never tries to pay.
+        try:
+            ref = review_log.open_review(
+                buyer_id=buyer_id, merchant_url=merchant_url, checkout_id=checkout_id,
+                items=_items(checkout), amount=total, score=result.score,
+                api_action=result.action, rule_hits=hits, action=action)["ref"]
+        except (ValueError, OSError) as e:   # review log unreadable: fail closed
+            guard.forget_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
+            return _fraud_unavailable(f"review log could not be written ({e})")
     guard.record_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id,
                        total=total, score=result.score, model_sha=result.model_sha,
                        latest_ts=latest_ts, action=action, api_action=result.action,
-                       rule_hits=hits)
-    return json.dumps({
+                       rule_hits=hits, review_ref=ref)
+    reply = {
         "fraud_check": "done",
         "checkout_id": checkout_id,
         "risk_score": round(result.score, 4),
         "action": action,
         "model_action": result.action,
         "rule_hits": hits,
-        "next_step": "Tell the user every item with its quantity, the store and the "
-                     "total, and ask them to confirm the purchase.",
-    })
+        "reasons": reasons,
+        "next_step": ACTION_NEXT_STEP[action].format(ref=ref),
+    }
+    if ref:
+        reply.update(review_ref=ref, paid=False)
+    return json.dumps(reply)
+
+
+ACTION_NEXT_STEP = {
+    "allow": "Tell the user every item with its quantity, the store and the total. When "
+             "they want to buy, call complete_purchase: it asks them to approve.",
+    "confirm": "Tell the user every item with its quantity, the store and the total, and "
+               "the reasons above. When they want to buy, call complete_purchase: it asks "
+               "them to approve with this warning.",
+    "hold": "This order is held for review (reference {ref}). Nothing was charged. Tell "
+            "the user, with the reference and the reasons. Do not call complete_purchase "
+            "for this checkout: it will be refused.",
+    "block": "This order was refused (reference {ref}). Nothing was charged. Tell the "
+             "user, with the reference and the reasons, and that they can appeal if they "
+             "think it is wrong. Do not call complete_purchase for this checkout: it will "
+             "be refused.",
+}
+MODEL_REASON = "The fraud model rated this order as unusual (risk score {score:.3f})."
+
+
+def _reasons(action: str, score: float, hits: list[dict]) -> list[str]:
+    """Plain sentences for the user. Rule reasons first; the model's when it alone
+    raised the action (model explanations come in step 8)."""
+    reasons = [hit["reason"] for hit in hits]
+    if action != "allow" and not any(hit["action"] == action for hit in hits):
+        reasons.append(MODEL_REASON.format(score=score))
+    return reasons
+
+
+def _money(cents: int) -> str:
+    return f"${cents / 100:,.2f}"
+
+
+def _approval_question(checkout: dict, record: dict, merchant_url: str) -> str:
+    """The question the human answers before paying (with the warning for confirm)."""
+    lines = ", ".join(f"{line['quantity']} x {line['item']['title']}"
+                      for line in checkout["line_items"])
+    store = STORE_NAMES.get(merchant_url, merchant_url)
+    question = f"Approve paying {_money(_total(checkout))} at {store} for {lines}?"
+    if record["action"] == "confirm":
+        reasons = _reasons("confirm", record["score"], record["rule_hits"])
+        question = "WARNING: " + " ".join(reasons) + "\n" + question[:-1] + " anyway?"
+    return question
 
 
 GUARD_NEXT_STEP = {
@@ -345,6 +402,14 @@ GUARD_NEXT_STEP = {
             "try again, call check_fraud_risk first.",
     "total_changed": "The store's total changed after the fraud check. Tell the user; "
                      "do not retry this checkout.",
+    "no_decision": "The fraud check has no decision. Call check_fraud_risk for this "
+                   "checkout again, then complete_purchase again.",
+}
+DECISION_REFUSAL = {
+    "hold": "This order is held for review (reference {ref}). Nothing was charged. Tell "
+            "the user. Do not retry this checkout.",
+    "block": "This order was refused (reference {ref}). Nothing was charged. Tell the "
+             "user they can appeal if they think it is wrong. Do not retry this checkout.",
 }
 
 
@@ -359,8 +424,10 @@ async def complete_purchase(
 ) -> str:
     """Complete purchase with AP2 payment authorization.
 
-    If this returns an error, nothing was paid: tell the user what went wrong.
-    Do not start a new checkout to retry on your own.
+    The user is asked to approve the payment first (with a warning if the fraud
+    check asked for one). Held or blocked orders are refused. If this returns an
+    error, nothing was paid: tell the user what went wrong. Do not start a new
+    checkout to retry on your own.
 
     Args:
         checkout_id: The checkout id from create_checkout.
@@ -382,6 +449,36 @@ async def complete_purchase(
                                         checkout_id=checkout_id, total=_total(checkout))
     if refusal:
         return _guard_refusal(refusal)
+
+    # 2. Act on the fraud decision (step 6.4), in code: Gemini cannot skip this.
+    record = guard.get_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
+    action = record.get("action")
+    if action not in ACTIONS:
+        return _guard_refusal("no_decision")
+    if action in ("hold", "block"):
+        ref = record.get("review_ref")
+        return json.dumps({
+            "error": f"Payment refused: the order is {'held for review' if action == 'hold' else 'blocked'}",
+            "fraud_check": action, "review_ref": ref, "paid": False,
+            "next_step": DECISION_REFUSAL[action].format(ref=ref),
+        })
+
+    # 3. The human approves (allow and confirm). ADK sends the question to the user,
+    #    never to Gemini, and runs this tool again with the answer. Every check above
+    #    runs again on that second run.
+    answer = getattr(tool_context, "tool_confirmation", None)
+    if answer is None:
+        tool_context.request_confirmation(
+            hint=_approval_question(checkout, record, merchant_url))
+        return json.dumps({"status": "awaiting_user_approval", "paid": False})
+    if not answer.confirmed:
+        # Nothing signed or sent: the fraud check stays valid (asking again asks again).
+        return json.dumps({
+            "status": "not_approved", "paid": False,
+            "next_step": "The user did not approve, so nothing was bought or charged. "
+                         "If they change their mind, call complete_purchase again.",
+        })
+
     checkout_jwt = _ap2.verify_merchant_authorization(checkout, merchant["keys"])
     if not checkout_jwt:
         _log("failed", tool_context, merchant_url, checkout, detail=SIGNATURE_ERROR)
@@ -394,7 +491,7 @@ async def complete_purchase(
                          "for this session: do not retry at it.",
         })
 
-    # 2. Create and sign the CheckoutMandate and PaymentMandate
+    # 4. Create and sign the CheckoutMandate and PaymentMandate
     # In production, this step asks the user to approve on a trusted device
     # (biometric or device auth). In this demo, the agent signs with a local key.
     checkout_mandate, payment_mandate = _ap2.create_mandates(
@@ -404,7 +501,7 @@ async def complete_purchase(
     # One fraud check allows one payment attempt
     guard.mark_used(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
 
-    # 3. Send both mandates to the merchant to complete the purchase
+    # 5. Send both mandates to the merchant to complete the purchase
     try:
         result = await _ucp.mcp_call(merchant_url, "complete_checkout", {
             "id": checkout_id,

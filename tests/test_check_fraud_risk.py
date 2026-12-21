@@ -11,7 +11,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from store_fixtures import in_memory_stores
+from store_fixtures import ToolCtx, in_memory_stores
 
 from agent_payments import fraud_client, guard, tools
 from agent_payments.fraud_features import request_fields
@@ -23,7 +23,7 @@ HARBOR = "http://localhost:8081"
 
 def session(user_id="alice"):
     """Stand-in for ADK's ToolContext: the session's buyer and its state."""
-    return SimpleNamespace(user_id=user_id, state={})
+    return ToolCtx(user_id)
 
 
 def run(body):

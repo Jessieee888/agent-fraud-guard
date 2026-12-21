@@ -11,7 +11,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from store_fixtures import in_memory_stores
+from store_fixtures import ToolCtx, in_memory_stores
 
 from agent_payments import merchants, store_log, tools
 from agent_payments.merchants import create_app
@@ -25,7 +25,7 @@ pytestmark = pytest.mark.usefixtures("fraud_api")
 
 def buyer():
     """Stand-in for ADK's ToolContext: one buyer, one fresh session state."""
-    return SimpleNamespace(user_id="buyer_a", state={})
+    return ToolCtx("buyer_a")
 
 
 def buy(bad_mode, merchant_url=LANTERN, variant_id="headphones_black", quantity=1):

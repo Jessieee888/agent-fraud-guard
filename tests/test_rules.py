@@ -9,7 +9,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from store_fixtures import in_memory_stores
+from store_fixtures import ToolCtx, in_memory_stores
 
 from agent_payments import fraud_client, guard, rules, store_log, tools
 from agent_payments.fraud_client import FraudResult, expected_model_sha
@@ -186,7 +186,7 @@ def fake_api(monkeypatch, action, score=0.01):
 
 
 def check(items, ctx=None):
-    ctx = ctx or SimpleNamespace(user_id="alice", state={})
+    ctx = ctx or ToolCtx("alice")
 
     async def main():
         async with in_memory_stores():
@@ -230,7 +230,7 @@ def test_rules_use_the_store_items_not_gemini(monkeypatch):
 
 def test_broken_log_fails_closed(monkeypatch, purchase_log):
     calls = fake_api(monkeypatch, "allow")
-    ctx = SimpleNamespace(user_id="alice", state={})
+    ctx = ToolCtx("alice")
 
     async def main():
         async with in_memory_stores():

@@ -23,6 +23,15 @@ def tool_call_log(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def review_log_file(tmp_path, monkeypatch):
+    """Every test writes the review log to its own temporary file,
+    never to the real logs/reviews.jsonl."""
+    path = tmp_path / "reviews.jsonl"
+    monkeypatch.setenv("REVIEW_LOG_PATH", str(path))
+    return path
+
+
+@pytest.fixture(autouse=True)
 def no_real_fraud_api(monkeypatch):
     """Tests never call the real fraud API on Render: its URL and key are
     removed unless a test sets its own (fake) ones."""
@@ -60,3 +69,16 @@ def fraud_api(monkeypatch):
 
     monkeypatch.setattr(fraud_client, "score", score_in_memory)
     return sent
+
+
+@pytest.fixture
+def api_allows_all(fraud_api, monkeypatch):
+    """The in-memory fraud API with tiers so high that every real score is "allow".
+
+    For tests about something else (the stale rule, logging) whose checkouts come
+    seconds apart: the real model holds those (repeats within a minute are risky in
+    IEEE-CIS). The model, the fields and the fingerprints stay real.
+    """
+    import fraud_api.main as api_main
+    monkeypatch.setattr(api_main, "tiers", {"confirm": 0.97, "hold": 0.98, "block": 0.99})
+    return fraud_api

@@ -10,7 +10,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from store_fixtures import in_memory_stores
+from store_fixtures import ToolCtx, in_memory_stores
 
 from agent_payments import guard, store_log, tools
 
@@ -21,7 +21,7 @@ pytestmark = pytest.mark.usefixtures("fraud_api")
 
 
 def session(user_id="alice"):
-    return SimpleNamespace(user_id=user_id, state={})
+    return ToolCtx(user_id)
 
 
 def run(body):
@@ -184,7 +184,7 @@ def test_changed_total_is_refused():
 
 # --- rule 4: no newer checkout since the check -------------------------------------------
 
-def test_new_checkout_after_the_check_makes_it_stale_until_rechecked():
+def test_new_checkout_after_the_check_makes_it_stale_until_rechecked(api_allows_all):
     ctx = session()
 
     async def body():
@@ -203,7 +203,7 @@ def test_new_checkout_after_the_check_makes_it_stale_until_rechecked():
     assert paid["status"] == "completed"
 
 
-def test_three_checkouts_then_pay_all(fraud_api):
+def test_three_checkouts_then_pay_all(api_allows_all):
     """The earlier example: three checkouts checked as created, then all paid."""
     ctx = session()
 
@@ -226,7 +226,7 @@ def test_three_checkouts_then_pay_all(fraud_api):
     assert [results[co][0] for co in ids] == ["stale, rechecked", "stale, rechecked", "fresh"]
     assert all(results[co][1]["status"] == "completed" for co in ids)
     # the re-checks of the first two saw all three checkouts as history
-    assert [f["count_1h"] for f in fraud_api] == [0, 1, 2, 2, 2]
+    assert [f["count_1h"] for f in api_allows_all] == [0, 1, 2, 2, 2]
 
 
 def test_other_buyers_do_not_make_a_check_stale():

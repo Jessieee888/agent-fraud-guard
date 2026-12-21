@@ -106,7 +106,9 @@ def before_tool(tool, args, tool_context):
 
 def after_tool(tool, args, tool_context, tool_response):
     """ADK after_tool_callback: write one line for the finished call."""
-    if isinstance(tool_response, str):
+    if isinstance(tool_response, str) and '"awaiting_user_approval"' in tool_response:
+        outcome = "awaiting_confirmation"   # the tool asked the user to approve (step 6.4)
+    elif isinstance(tool_response, str):
         outcome = "ok"
     elif "requires confirmation" in str(tool_response):
         outcome = "awaiting_confirmation"   # ADK paused the call until the user approves
