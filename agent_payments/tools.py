@@ -340,7 +340,13 @@ async def check_fraud_risk(
 
     action = strictest([result.action] + [hit.action for hit in rule_hits])
     hits = [hit.as_dict() for hit in rule_hits]
-    reasons = _reasons(action, result.score, hits)
+    model_reasons = list(result.reasons)
+    reasons = _reasons(action, result.score, hits, model_reasons)
+    try:
+        tool_log.model_reasons("check_fraud_risk", tool_context, checkout_id=checkout_id,
+                               score=result.score, action=result.action, reasons=model_reasons)
+    except Exception:   # the log line is for people; it never decides anything
+        pass
 
     # A reviewer approved this exact order earlier (step 6.5): the check still ran,
     # and the approval turns its result into allow. Only when it is needed.
@@ -365,14 +371,16 @@ async def check_fraud_risk(
             ref = review_log.open_review(
                 buyer_id=buyer_id, merchant_url=merchant_url, checkout_id=checkout_id,
                 items=_items(checkout), amount=total, score=result.score,
-                api_action=result.action, rule_hits=hits, action=action)["ref"]
+                api_action=result.action, rule_hits=hits, action=action,
+                model_reasons=model_reasons)["ref"]
         except (ValueError, OSError) as e:   # review log unreadable: fail closed
             guard.forget_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
             return _fraud_unavailable(f"review log could not be written ({e})")
     guard.record_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id,
                        total=total, score=result.score, model_sha=result.model_sha,
                        latest_ts=latest_ts, action=action, api_action=result.action,
-                       rule_hits=hits, review_ref=ref, approval_ref=approval_ref)
+                       rule_hits=hits, review_ref=ref, approval_ref=approval_ref,
+                       model_reasons=model_reasons)
     reply = {
         "fraud_check": "done",
         "checkout_id": checkout_id,
@@ -405,16 +413,30 @@ ACTION_NEXT_STEP = {
              "complete_purchase for this checkout: it will be refused.",
 }
 MODEL_REASON = "The fraud model rated this order as unusual (risk score {score:.3f})."
+MODEL_REASONS_INTRO = " Main reasons: "
+PROFILE_REASON = "Details of the payment profile (card or email) also raised it."
 APPROVED_REASON = ("A reviewer approved this exact order earlier (reference {ref}), so it "
                    "is allowed this once.")
 
 
-def _reasons(action: str, score: float, hits: list[dict]) -> list[str]:
+def _model_sentence(score: float, model_reasons=()) -> str:
+    """The model's reason for the buyer (step 8): its behavior reasons as they are, and
+    profile reasons (card network, card type, email domain) only as one summary line,
+    so the buyer is not told e.g. which email provider counted against them.
+    Without reasons, the plain sentence from step 6."""
+    text = MODEL_REASON.format(score=score)
+    behavior = [r["text"] for r in model_reasons if r.get("kind") == "behavior"]
+    profile = any(r.get("kind") == "profile" for r in model_reasons)
+    parts = behavior + ([PROFILE_REASON] if profile else [])
+    return text + MODEL_REASONS_INTRO + " ".join(parts) if parts else text
+
+
+def _reasons(action: str, score: float, hits: list[dict], model_reasons=()) -> list[str]:
     """Plain sentences for the user. Rule reasons first; the model's when it alone
-    raised the action (model explanations come in step 8)."""
+    raised the action, with its SHAP reasons when the API sent them (step 8)."""
     reasons = [hit["reason"] for hit in hits]
     if action != "allow" and not any(hit["action"] == action for hit in hits):
-        reasons.append(MODEL_REASON.format(score=score))
+        reasons.append(_model_sentence(score, model_reasons))
     return reasons
 
 
@@ -446,7 +468,8 @@ def _approval_question(checkout: dict, record: dict, merchant_url: str,
     question = f"Approve paying {_money(_total(checkout))} at {store} for {lines}?"
     warnings = []
     if record["action"] == "confirm":
-        warnings += _reasons("confirm", record["score"], record["rule_hits"])
+        warnings += _reasons("confirm", record["score"], record["rule_hits"],
+                             record.get("model_reasons", []))
     warnings += mismatches or []
     if newer is not None:
         items = ", ".join(f"{i['quantity']} x {i['product']}" for i in newer["items"])

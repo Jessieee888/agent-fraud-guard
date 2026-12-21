@@ -102,8 +102,10 @@ def shop(check_first=True, buyer="buyer_a"):
 
 
 def tool_lines(path, tool):
+    """The calls of one tool (note lines such as model_reasons are not calls)."""
+    from agent_payments.tool_log import NOTE_OUTCOMES
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
-            if json.loads(line)["tool"] == tool]
+            if json.loads(line)["tool"] == tool and json.loads(line)["outcome"] not in NOTE_OUTCOMES]
 
 
 def assert_nothing_paid(before, after, tool_call_log, expected_check):

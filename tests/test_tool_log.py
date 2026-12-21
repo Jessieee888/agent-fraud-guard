@@ -34,7 +34,14 @@ def test_every_tool_call_of_a_purchase_is_logged(fraud_api, tool_call_log):
             await _buy_as("buyer_a", ScriptedModel(calls=[]))
 
     asyncio.run(main())
-    entries = read(tool_call_log)
+    lines = read(tool_call_log)
+    notes = [e for e in lines if e["outcome"] in tool_log.NOTE_OUTCOMES]
+    entries = [e for e in lines if e["outcome"] not in tool_log.NOTE_OUTCOMES]
+    # step 8: the model's reasons for the check, one note line, for reviewers and the dashboard
+    [note] = notes
+    assert note["tool"] == "check_fraud_risk" and note["outcome"] == "model_reasons"
+    assert note["buyer_id"] == "buyer_a" and note["result"]["reasons"]
+    assert note["result"]["action"] in ("allow", "confirm", "hold", "block")
     tools = [e["tool"] for e in entries]
     # complete_purchase appears twice: first waiting for the user's confirmation, then done
     assert tools == ["discover_stores", "create_checkout", "check_fraud_risk",

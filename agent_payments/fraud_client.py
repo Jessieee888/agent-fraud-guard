@@ -5,6 +5,9 @@
     result.score     -> 0 to 1 (None when not ok)
     result.action    -> allow, confirm, hold or block (None when not ok)
     result.problem   -> short reason when not ok (for the log; never the key)
+    result.reasons   -> up to 3 model reasons (step 8): {feature, value, push, kind, text};
+                        empty when the API sent none or sent them in a wrong shape.
+                        Reasons explain only: a bad reasons field never fails the check.
 
 Every problem gives ok=False ("unavailable"), never a guessed score:
 no URL or key configured, no answer within TIMEOUT_SECONDS (90 s, covers
@@ -47,6 +50,30 @@ class FraudResult:
     action: str | None = None
     model_sha: str | None = None
     problem: str | None = None
+    reasons: tuple = ()
+
+
+MAX_REASONS = 5
+MAX_REASON_TEXT = 300
+REASON_KINDS = ("behavior", "profile")
+
+
+def read_reasons(value) -> tuple:
+    """The API's reasons if every one is well formed, else () (the agent then uses the
+    plain model sentence). Never raises."""
+    if not isinstance(value, list) or len(value) > MAX_REASONS:
+        return ()
+    out = []
+    for r in value:
+        if not (isinstance(r, dict) and isinstance(r.get("feature"), str)
+                and isinstance(r.get("text"), str) and 0 < len(r["text"]) <= MAX_REASON_TEXT
+                and r.get("kind") in REASON_KINDS
+                and isinstance(r.get("push"), (int, float)) and not isinstance(r.get("push"), bool)
+                and math.isfinite(r["push"])):
+            return ()
+        out.append({"feature": r["feature"], "value": r.get("value"), "push": float(r["push"]),
+                    "kind": r["kind"], "text": r["text"]})
+    return tuple(out)
 
 
 def _unavailable(problem: str) -> FraudResult:
@@ -93,7 +120,8 @@ def _read_reply(response: httpx.Response) -> FraudResult:
         return _unavailable("fraud API reply has no valid action")
     if body.get("thresholds_sha") != expected_thresholds_sha():
         return _unavailable("fraud API uses different thresholds than this repo")
-    return FraudResult(ok=True, score=float(score), action=action, model_sha=body["model_sha"])
+    return FraudResult(ok=True, score=float(score), action=action, model_sha=body["model_sha"],
+                       reasons=read_reasons(body.get("reasons")))
 
 
 async def score(fields: dict, *, timeout: float | None = None,

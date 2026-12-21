@@ -146,7 +146,7 @@ def _append(event: dict) -> None:
 
 def open_review(*, buyer_id: str, merchant_url: str, checkout_id: str, items: list[dict],
                 amount: int, score: float, api_action: str, rule_hits: list[dict],
-                action: str) -> dict:
+                action: str, model_reasons: list[dict] | None = None) -> dict:
     """Open a review for a held or blocked checkout, or return the existing one.
 
     action must be "hold" or "block". Returns the review (with its "ref").
@@ -172,6 +172,7 @@ def open_review(*, buyer_id: str, merchant_url: str, checkout_id: str, items: li
         "score": score,
         "api_action": api_action,
         "rule_hits": rule_hits,
+        "model_reasons": list(model_reasons or []),   # step 8: all of them, for the reviewer
     }
     _append(event)
     return {k: v for k, v in event.items() if k != "event"}

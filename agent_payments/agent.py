@@ -79,6 +79,10 @@ using UCP (Universal Commerce Protocol) and AP2 (Agent Payments).
   order is held for review; block: it is refused. For hold and block, tell the
   user the reference and the reasons, say nothing was charged, and do not call
   complete_purchase for that checkout
+- Explain a fraud check only with the reasons it returned. You may say them in
+  simpler words, but never add, guess or drop a reason, and never invent details
+  (no other features, numbers, or what the user should change). If the reasons
+  list is empty, say there was no specific reason given
 - A held order is reviewed by a person. A blocked order is reviewed only if the
   user appeals: say they can appeal, and call request_review only if they ask
 - If a reviewer approved an order, the user can re-order exactly the same items

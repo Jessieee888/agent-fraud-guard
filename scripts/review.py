@@ -62,6 +62,8 @@ def cmd_show(ref: str) -> int:
           f"score {review['score']:.3f})")
     for hit in review["rule_hits"]:
         print(f"  rule       {hit['rule']} -> {hit['action']}: {hit['reason']}")
+    for reason in review.get("model_reasons", []):
+        print(f"  model      {reason['text']} ({reason['kind']}, push +{reason['push']:.2f})")
     if review.get("note"):
         print(f"  note       {review['note']}")
     end = review_log.expires_at(review)

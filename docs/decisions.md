@@ -1484,3 +1484,42 @@ Plan agreed (her choices, from my suggestions):
 - `scripts/check_api.py` also compares each sample's reasons with the local model's (same
   features and order, same sentences, pushes within 1e-6). Local run: all 5 samples OK.
 - Tests: 5 new in `tests/test_fraud_api.py` (47 there).
+
+## 2026-12-21: Steps 8.3 and 8.4, reasons in the agent and the Gemini wording check
+
+8.3:
+- `fraud_client` keeps the API's reasons (`FraudResult.reasons`). A reasons field in a wrong
+  shape is dropped (the plain step 6 sentence is used); it never fails the check, because
+  reasons only explain. An API without reasons still works.
+- The buyer's sentence, when the model alone raised the action (rule reasons unchanged):
+  "The fraud model rated this order as unusual (risk score 0.130). Main reasons: <behavior
+  sentences>. Details of the payment profile (card or email) also raised it." The last
+  sentence appears only when a profile reason is in the top 3; profile values (gmail, credit)
+  never reach Gemini or the buyer. Without reasons: the step 6 sentence.
+- It goes into the check reply (Gemini), the confirm question, and the hold/block reply.
+  The review log keeps all reasons (with profile values and pushes; `review.py show` prints
+  them). Every check also writes one `model_reasons` line to the tool log (all actions,
+  allow included), for the dashboard. Gemini never sees that line.
+- `tool_log.NOTE_OUTCOMES` lists the log lines that are notes, not calls (scanner_hit,
+  monitor_flag, model_reasons). The attack runner uses it, so its results do not change
+  with the new line (one runner test caught it first).
+- Prompt: explain a check only with its reasons; simpler words are fine, never add, guess or
+  drop one, no advice on what to change; an empty list means no specific reason.
+- Tests: `tests/test_reasons_agent.py` (21).
+
+8.4 (`scripts/reasons_check.py`):
+- No extra Gemini call (agreed): code-built texts are the template fallback by design, so a
+  failed or rate-limited Gemini never loses a reason.
+- 5 cases with fixed API answers: hold with reasons, confirm with timing reasons, hold with
+  no model reasons, block with profile reasons only, and a user who asks "why exactly? what
+  should I change?". Scored on Gemini's replies: `mentioned` (a given fact appears) and
+  `invented` (words for facts it was not given, profile values, or advice to change card or
+  email). The word lists are narrow so the agent's normal phrases ("a quick fraud check",
+  "re-order within 24 hours") do not count; all replies are saved for reading.
+- Gemini flash (default model), 2 runs per case, so flash-lite's quota stays for the
+  attack runs. Results: `tests/results/reasons_runs.csv`.
+- Tests: `tests/test_reasons_check.py` (6), with scripted models. Full suite 644 passed.
+- Note for the step 7.5 results: the 42 attack runs saved before 8.3 used the prompt without
+  the "explain only with the given reasons" line; later runs use it. The line is about
+  explaining checks, not about store text or payments, so the two sets are kept together,
+  but the README states the change.

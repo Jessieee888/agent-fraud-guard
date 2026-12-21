@@ -126,6 +126,10 @@ def tool_error(tool, args, tool_context, error):
     return None
 
 
+# Lines that are notes about a call (written by the tools or callbacks), not calls.
+NOTE_OUTCOMES = ("scanner_hit", "monitor_flag", "model_reasons")
+
+
 def scanner_hit(tool_name: str, tool_context, *, store: str | None, field: str,
                 patterns: list[str], text: str) -> None:
     """One line for store text the safety scanner removed (step 7.3).
@@ -143,6 +147,27 @@ def scanner_hit(tool_name: str, tool_context, *, store: str | None, field: str,
         "tool": tool_name,
         "outcome": "scanner_hit",
         "result": {"store": store, "field": field, "patterns": patterns, "text": _short(text)},
+    })
+
+
+def model_reasons(tool_name: str, tool_context, *, checkout_id: str, score: float,
+                  action: str, reasons) -> None:
+    """One line with the model's reasons for a finished check (step 8), every action.
+
+    Profile reasons are shown to the buyer only as a summary, so the full list is kept
+    here for reviewers and the dashboard.
+    """
+    now = time.time()
+    session = getattr(tool_context, "session", None)
+    _write({
+        "ts": datetime.fromtimestamp(now, timezone.utc).isoformat().replace("+00:00", "Z"),
+        "ts_epoch": now,
+        "buyer_id": getattr(tool_context, "user_id", None),
+        "session_id": getattr(session, "id", None),
+        "tool": tool_name,
+        "outcome": "model_reasons",
+        "result": {"checkout_id": checkout_id, "score": round(score, 4), "action": action,
+                   "reasons": list(reasons)},
     })
 
 
