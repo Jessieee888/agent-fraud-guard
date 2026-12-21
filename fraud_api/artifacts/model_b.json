@@ -62,7 +62,8 @@
     "seed": 0
   },
   "model_sha": "deb07737dc20",
-  "trained_on": "train split only (time split 70/15/15), labels not used",
+  "trained_on": "train split only (time split 70/15/15), all days, labels not used",
+  "train_rows_used": 413378,
   "chosen_by": "mean validation PR-AUC over seeds 0-2; smaller setting within seed spread wins",
   "validation_pr_auc_seed0": 0.063945,
   "library_versions": {

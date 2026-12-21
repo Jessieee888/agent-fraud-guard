@@ -1591,3 +1591,11 @@ Her choices, from my suggestions:
 - Found while testing: a checkout far outside the train range scores like train's most
   extreme rows (cuts only fall between train min and max). Kept as a test and a limitation.
 - Tests: `tests/test_model_b.py` (8).
+- Day-30 test (her idea, added to notebook 04; rule written before running): train B on
+  all train rows vs only rows from day 30 (earlier rows still history), chosen setting, 3
+  seeds each, spec learned from the same rows. Keep all days unless day 30 wins by more
+  than the larger seed spread. Result: all days 0.0651 (spread 0.0018), from day 30
+  0.0647 (spread 0.0021): tie, all days kept, same as Model A in 3.6. The early month is
+  distorted (17.5% of rows look like first purchases vs 5.0% from day 30) but B is not
+  hurt by it. Saved model unchanged (sha deb07737dc20); `model_b.json` now also records
+  the rows used. One more choice made with validation labels, small.
