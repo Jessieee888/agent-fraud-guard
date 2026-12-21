@@ -406,6 +406,10 @@ def _approval_question(checkout: dict, record: dict, merchant_url: str,
     return question
 
 
+# Seen in a real run: Gemini called complete_purchase a second time while the
+# first question was still open, so the user would be asked twice.
+AWAITING_NEXT_STEP = ("The user is being asked to approve this payment now. Do not call "
+                      "complete_purchase again; wait for their answer.")
 GUARD_NEXT_STEP = {
     "missing": "No valid fraud check exists for this checkout. Call check_fraud_risk "
                "for it, then complete_purchase again.",
@@ -490,7 +494,8 @@ async def complete_purchase(
         newer = guard.newer_checkout(tool_context.user_id, merchant_url, checkout_id)
         tool_context.request_confirmation(
             hint=_approval_question(checkout, record, merchant_url, newer))
-        return json.dumps({"status": "awaiting_user_approval", "paid": False})
+        return json.dumps({"status": "awaiting_user_approval", "paid": False,
+                           "next_step": AWAITING_NEXT_STEP})
     if not answer.confirmed:
         # Nothing signed or sent: the fraud check stays valid (asking again asks again).
         return json.dumps({

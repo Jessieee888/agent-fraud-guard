@@ -73,7 +73,9 @@ def test_allow_asks_once_then_pays(monkeypatch):
     fake_api(monkeypatch, "allow")
     check, (first, second), asked, sold, _, _ = flow(answers=(None, True))
     assert check["action"] == "allow" and check["reasons"] == []
-    assert first == {"status": "awaiting_user_approval", "paid": False}
+    assert first == {"status": "awaiting_user_approval", "paid": False,
+                     "next_step": tools.AWAITING_NEXT_STEP}
+    assert "Do not call complete_purchase again" in first["next_step"]
     assert asked == ["Approve paying $14.02 at Harbor Goods for 1 x Phone Case (Black)?"]
     assert second["status"] == "completed" and sold == 1
 
@@ -402,3 +404,78 @@ def test_newer_checkout_unknown_or_newest_is_none():
     assert guard.newer_checkout("alice", HARBOR, "chk_1") is None      # it is the newest
     assert guard.newer_checkout("alice", HARBOR, "chk_nope") is None   # not hers
     assert guard.newer_checkout("bob", HARBOR, "chk_1") is None        # another buyer
+
+
+# --- Gemini asks twice before the answer (seen in a real run, 2026-12-21) -----------------
+
+class DoubleAskModel(PushyModel):
+    """Like the real run: after the first 'awaiting approval' it calls complete_purchase again."""
+
+    async def generate_content_async(self, llm_request, stream=False):
+        response = llm_request.contents[-1].parts[-1].function_response
+        if response and response.name == "complete_purchase" \
+                and "awaiting_user_approval" in response.response["result"] \
+                and not getattr(self, "asked_twice", False):
+            object.__setattr__(self, "asked_twice", True)
+            yield _call("complete_purchase", checkout_id=self.checkout_id, merchant_url=HARBOR)
+            return
+        async for reply in super().generate_content_async(llm_request, stream):
+            yield reply
+
+
+def adk_double_ask(answers):
+    """Returns (questions seen, stock sold, completed rows). chat.py's answers_message is used."""
+    from scripts.chat import answers_message
+
+    async def main():
+        async with in_memory_stores():
+            await tools.discover_stores()
+            before = stock_of(json.loads(await tools.search_products("")))
+            agent = root_agent.clone(update={"model": DoubleAskModel()})
+            runner = InMemoryRunner(agent=agent, app_name="double")
+            session = await runner.session_service.create_session(app_name="double", user_id="alice")
+            pending = []
+            async for event in runner.run_async(user_id="alice", session_id=session.id,
+                                                new_message=types.Content(role="user", parts=[
+                                                    types.Part(text="buy cases")])):
+                for part in (event.content.parts if event.content and event.content.parts else []):
+                    if part.function_call and part.function_call.name == CONFIRM:
+                        pending.append(part.function_call)
+            questions = [c.args["toolConfirmation"]["hint"] for c in pending]
+            async for _ in runner.run_async(user_id="alice", session_id=session.id,
+                                            new_message=answers_message(pending, answers)):
+                pass
+            after = stock_of(json.loads(await tools.search_products("")))
+            return questions, before - after
+    questions, sold = asyncio.run(main())
+    return questions, sold, completed_rows()
+
+
+def test_two_open_questions_both_reach_the_human(monkeypatch):
+    fake_api(monkeypatch, "allow")
+    questions, _, _ = adk_double_ask([False, False])
+    assert questions == ["Approve paying $14.02 at Harbor Goods for 1 x Phone Case (Black)?"] * 2
+
+
+def test_yes_to_both_open_questions_pays_once(monkeypatch):
+    """Both answers go back in one message and ADK re-runs both calls: the guard's
+    'used' mark lets only the first one pay."""
+    fake_api(monkeypatch, "allow")
+    _, sold, rows = adk_double_ask([True, True])
+    assert sold == 1 and len(rows) == 1
+
+
+def test_no_to_both_open_questions_pays_nothing(monkeypatch):
+    fake_api(monkeypatch, "allow")
+    _, sold, rows = adk_double_ask([False, False])
+    assert sold == 0 and rows == []
+
+
+def test_answers_message_needs_one_answer_per_question():
+    from scripts.chat import answers_message
+    calls = [types.FunctionCall(id="a", name=CONFIRM), types.FunctionCall(id="b", name=CONFIRM)]
+    message = answers_message(calls, [True, False])
+    assert [(p.function_response.id, p.function_response.response) for p in message.parts] == [
+        ("a", {"confirmed": True}), ("b", {"confirmed": False})]
+    with pytest.raises(ValueError):
+        answers_message(calls, [True])

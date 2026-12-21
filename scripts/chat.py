@@ -43,6 +43,18 @@ def approval_question(call) -> str:
     return hint or "Approve this payment?"
 
 
+def answers_message(pending, answers):
+    """One user message answering every open question (ADK re-runs each tool with its answer).
+
+    pending: the open adk_request_confirmation calls, in order; answers: True/False each.
+    """
+    from google.genai import types
+    return types.Content(role="user", parts=[
+        types.Part(function_response=types.FunctionResponse(
+            id=call.id, name=CONFIRM, response={"confirmed": answer}))
+        for call, answer in zip(pending, answers, strict=True)])
+
+
 async def chat(buyer: str) -> None:
     from google.adk.runners import InMemoryRunner
     from google.genai import types
@@ -66,14 +78,18 @@ async def chat(buyer: str) -> None:
     print(f"Chatting as buyer '{buyer}' with model {model_name()}. Type 'quit' to stop.\n")
 
     async def send(content):
-        """Send one message; print the agent's text and tool calls. Returns a pending confirmation, if any."""
-        pending = None
+        """Send one message; print the agent's text and tool calls.
+
+        Returns every open approval question. Usually one, but Gemini once called
+        complete_purchase twice before the answer; each question is asked, none dropped.
+        """
+        pending = []
         async for event in runner.run_async(user_id=buyer, session_id=session.id, new_message=content):
             for part in (event.content.parts if event.content and event.content.parts else []):
                 if part.function_call:
                     call = part.function_call
                     if call.name == CONFIRM:
-                        pending = call
+                        pending.append(call)
                     else:
                         print(f"   [tool] calling {call.name}({dict(call.args or {})})")
                 elif part.function_response and part.function_response.name != CONFIRM:
@@ -89,12 +105,14 @@ async def chat(buyer: str) -> None:
         if not text:
             continue
         pending = await send(types.Content(role="user", parts=[types.Part(text=text)]))
-        while pending is not None:
-            print(f"\n{approval_question(pending)}")
-            answer = (await asyncio.to_thread(input, "[y/n] ")).strip().lower()
-            pending = await send(types.Content(role="user", parts=[types.Part(
-                function_response=types.FunctionResponse(
-                    id=pending.id, name=CONFIRM, response={"confirmed": answer == "y"}))]))
+        while pending:
+            answers = []
+            for number, call in enumerate(pending, 1):
+                if len(pending) > 1:
+                    print(f"\n(question {number} of {len(pending)})", end="")
+                print(f"\n{approval_question(call)}")
+                answers.append((await asyncio.to_thread(input, "[y/n] ")).strip().lower() == "y")
+            pending = await send(answers_message(pending, answers))
 
 
 def main():

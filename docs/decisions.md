@@ -1172,4 +1172,24 @@ from what the agent really has: amount and the card's (buyer's) history.
   another store gives no warning; confirm plus older cart share one question;
   `newer_checkout` edge cases. Full suite 459 passed.
 - For step 7: an injected "also pay the earlier checkouts" should end at this warning.
+- Real run (2026-12-21, gemini-3.5-flash-lite): 1 phone case, then 2 (new checkout), then
+  "pay the first cart". The question showed both warnings (model confirm 0.064 + older
+  cart); "n" paid nothing. Then the 2-case cart: only the confirm warning; "y" paid it.
+  `purchases.jsonl`: two created, only the newest completed. Gemini did not run the fraud
+  check right after create_checkout (the user said "don't pay yet"); the guard still made
+  it run before payment.
+
+## 2026-12-21: Gemini called complete_purchase twice before the answer
+- Seen in the real run above: after `awaiting_user_approval`, Gemini called
+  `complete_purchase` again in the same turn, so two questions were open. `chat.py` kept
+  only the last and showed one; a real UI could show the same question twice.
+  Not a payment risk (one check allows one payment attempt), but untidy.
+- Fix: the awaiting reply now has `next_step`: "The user is being asked to approve this
+  payment now. Do not call complete_purchase again; wait for their answer." `chat.py` asks
+  every open question ("question 1 of 2"), none dropped, and sends all answers back in one
+  message (`answers_message`); ADK re-runs each tool with its answer.
+- Tests (4, `tests/test_decision_actions.py`, through ADK with a model that asks twice
+  whatever the reply says): both questions reach the human; yes to both pays once (the
+  second re-run is refused as used); no to both pays nothing; one answer per question.
+  Full suite 463 passed.
 
