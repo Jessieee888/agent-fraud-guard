@@ -36,7 +36,10 @@ def run(body, discover=True):
 def test_agent_exposes_the_shopping_tools():
     names = {getattr(t, "name", None) or t.__name__ for t in root_agent.tools}
     assert names == {"discover_stores", "search_products", "get_product_detail",
-                     "create_checkout", "check_fraud_risk", "complete_purchase"}
+                     "create_checkout", "check_fraud_risk", "complete_purchase",
+                     "request_review", "get_review_updates"}
+    # Gemini can appeal and read reviews, never decide them (step 6.5)
+    assert not any(word in name for name in names for word in ("approve", "decide", "reject"))
     assert root_agent.name == "shopagent"
 
 

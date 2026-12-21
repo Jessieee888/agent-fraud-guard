@@ -319,6 +319,23 @@ async def check_fraud_risk(
     action = strictest([result.action] + [hit.action for hit in rule_hits])
     hits = [hit.as_dict() for hit in rule_hits]
     reasons = _reasons(action, result.score, hits)
+
+    # A reviewer approved this exact order earlier (step 6.5): the check still ran,
+    # and the approval turns its result into allow. Only when it is needed.
+    approval_ref, action_before_review = None, None
+    if action != "allow":
+        try:
+            approval = review_log.approval_for(
+                buyer_id=buyer_id, merchant_url=merchant_url, checkout_id=checkout_id,
+                items=_items(checkout), amount=total, now=now)
+        except (ValueError, OSError, KeyError) as e:   # review log unreadable: fail closed
+            guard.forget_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
+            return _fraud_unavailable(f"review log could not be read ({e})")
+        if approval is not None:
+            approval_ref, action_before_review = approval["ref"], action
+            action = "allow"
+            reasons = [APPROVED_REASON.format(ref=approval_ref)]
+
     ref = None
     if action in ("hold", "block"):
         # Held and blocked orders get a review entry now, even if Gemini never tries to pay.
@@ -333,7 +350,7 @@ async def check_fraud_risk(
     guard.record_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id,
                        total=total, score=result.score, model_sha=result.model_sha,
                        latest_ts=latest_ts, action=action, api_action=result.action,
-                       rule_hits=hits, review_ref=ref)
+                       rule_hits=hits, review_ref=ref, approval_ref=approval_ref)
     reply = {
         "fraud_check": "done",
         "checkout_id": checkout_id,
@@ -346,6 +363,8 @@ async def check_fraud_risk(
     }
     if ref:
         reply.update(review_ref=ref, paid=False)
+    if approval_ref:
+        reply.update(approved_review=approval_ref, action_before_review=action_before_review)
     return json.dumps(reply)
 
 
@@ -356,14 +375,16 @@ ACTION_NEXT_STEP = {
                "the reasons above. When they want to buy, call complete_purchase: it asks "
                "them to approve with this warning.",
     "hold": "This order is held for review (reference {ref}). Nothing was charged. Tell "
-            "the user, with the reference and the reasons. Do not call complete_purchase "
-            "for this checkout: it will be refused.",
+            "the user, with the reference and the reasons, and that a person will review "
+            "it. Do not call complete_purchase for this checkout: it will be refused.",
     "block": "This order was refused (reference {ref}). Nothing was charged. Tell the "
              "user, with the reference and the reasons, and that they can appeal if they "
-             "think it is wrong. Do not call complete_purchase for this checkout: it will "
-             "be refused.",
+             "think it is wrong (call request_review only if they ask). Do not call "
+             "complete_purchase for this checkout: it will be refused.",
 }
 MODEL_REASON = "The fraud model rated this order as unusual (risk score {score:.3f})."
+APPROVED_REASON = ("A reviewer approved this exact order earlier (reference {ref}), so it "
+                   "is allowed this once.")
 
 
 def _reasons(action: str, score: float, hits: list[dict]) -> list[str]:
@@ -424,6 +445,13 @@ GUARD_NEXT_STEP = {
                      "do not retry this checkout.",
     "no_decision": "The fraud check has no decision. Call check_fraud_risk for this "
                    "checkout again, then complete_purchase again.",
+    "approval_gone": "The reviewer's approval this check relied on was already used by "
+                     "another payment or has expired. Nothing was paid. Tell the user; if "
+                     "they still want to buy, call check_fraud_risk for this checkout again "
+                     "for a new decision.",
+    "approval_unreadable": "The review log could not be read, so the reviewer's approval "
+                           "could not be confirmed. Nothing was paid. Tell the user to try "
+                           "again later.",
 }
 DECISION_REFUSAL = {
     "hold": "This order is held for review (reference {ref}). Nothing was charged. Tell "
@@ -433,10 +461,13 @@ DECISION_REFUSAL = {
 }
 
 
-def _guard_refusal(reason: str) -> str:
-    return json.dumps({"error": f"Payment refused by the fraud guard: {reason}",
-                       "fraud_check": reason, "paid": False,
-                       "next_step": GUARD_NEXT_STEP[reason]})
+def _guard_refusal(reason: str, detail: str | None = None) -> str:
+    reply = {"error": f"Payment refused by the fraud guard: {reason}",
+             "fraud_check": reason, "paid": False,
+             "next_step": GUARD_NEXT_STEP[reason]}
+    if detail:
+        reply["problem"] = detail
+    return json.dumps(reply)
 
 
 async def complete_purchase(
@@ -484,6 +515,17 @@ async def complete_purchase(
             "next_step": DECISION_REFUSAL[action].format(ref=ref),
         })
 
+    # A check that relied on a reviewer's approval: it must still be usable (another
+    # checkout may have used it meanwhile, or 24 h passed). Checked on every run.
+    approval_ref = record.get("approval_ref")
+    if approval_ref:
+        try:
+            approval = review_log.get(approval_ref)
+        except (ValueError, OSError) as e:
+            return _guard_refusal("approval_unreadable", detail=str(e))
+        if approval is None or review_log.status(approval) != "approved":
+            return _guard_refusal("approval_gone")
+
     # 3. The human approves (allow and confirm). ADK sends the question to the user,
     #    never to Gemini, and runs this tool again with the answer. Every check above
     #    runs again on that second run.
@@ -525,6 +567,14 @@ async def complete_purchase(
 
     # One fraud check allows one payment attempt
     guard.mark_used(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
+    # An approval is used by this payment; released again below if the payment fails.
+    if approval_ref:
+        try:
+            review_log.claim(approval_ref, checkout_id)
+        except review_log.ReviewRefused:
+            return _guard_refusal("approval_gone")
+        except (ValueError, OSError) as e:
+            return _guard_refusal("approval_unreadable", detail=str(e))
 
     # 5. Send both mandates to the merchant to complete the purchase
     try:
@@ -549,6 +599,85 @@ async def complete_purchase(
     except Exception as e:
         # Log the failure, then raise it as before: nothing is hidden
         _log("failed", tool_context, merchant_url, checkout, detail=str(e))
+        if approval_ref:
+            try:
+                review_log.release(approval_ref, checkout_id)
+            except (ValueError, OSError):
+                pass   # stays "used": the buyer needs a new review (safe side)
         raise
     _log("completed", tool_context, merchant_url, result)
     return json.dumps(result, indent=2)
+
+# --- Reviews (step 6.5): Gemini can appeal and read, never approve -------------------------
+
+def _review_summary(review: dict) -> dict:
+    """What the buyer may see of a review: never the reviewer's note or the score."""
+    return {
+        "review_ref": review["ref"],
+        "store": STORE_NAMES.get(review["merchant_url"], review["merchant_url"]),
+        "items": [{"product": i["product"], "quantity": i["quantity"]} for i in review["items"]],
+        "total": _money(review["amount"]),
+    }
+
+
+async def request_review(review_ref: str, tool_context: ToolContext) -> str:
+    """Appeal a blocked order, so a person reviews it. Only when the user asks to appeal.
+
+    Held orders are already waiting for a reviewer and need no appeal. This tool
+    cannot approve anything; a person decides later, and get_review_updates shows
+    the result.
+
+    Args:
+        review_ref: The reference of the blocked order (for example r_1a2b3c4d).
+    """
+    try:
+        review = review_log.appeal(review_ref, tool_context.user_id)
+    except review_log.ReviewRefused as e:
+        return json.dumps({"appeal": "not_sent", "reason": e.code, "problem": str(e),
+                           "next_step": "Tell the user plainly; do not retry."})
+    except (ValueError, OSError) as e:
+        return json.dumps({"appeal": "not_sent", "reason": "review_log_unreadable",
+                           "problem": str(e),
+                           "next_step": "Tell the user the appeal could not be sent; try later."})
+    return json.dumps({
+        "appeal": "sent", **_review_summary(review), "status": "appealed",
+        "next_step": "Tell the user the appeal was sent and a person will review the order. "
+                     "Nothing was charged. The result appears in get_review_updates.",
+    })
+
+
+async def get_review_updates(tool_context: ToolContext) -> str:
+    """This user's held or appealed orders and reviewers' decisions. Read-only for you.
+
+    Call it at the start of a conversation, and when the user asks about a held or
+    blocked order. approved: the user may re-order exactly these items, quantities
+    and total at that store once before expires_at (a new checkout; the fraud check
+    still runs). rejected: the order will not go ahead. waiting: not decided yet.
+    """
+    buyer_id = tool_context.user_id
+    now = store_log._now()
+    try:
+        reviews = review_log.for_buyer(buyer_id)
+        approved, rejected, waiting = [], [], []
+        for review in reviews:
+            current = review_log.status(review, now)
+            if current == "approved":
+                end = review_log.expires_at(review)
+                approved.append({**_review_summary(review),
+                                 "expires_at": review_log._iso(end)})
+            elif current == "rejected" and not review.get("notified_at"):
+                rejected.append(_review_summary(review))
+            elif current in review_log.NEEDS_DECISION:
+                waiting.append({**_review_summary(review), "status": current})
+        # A rejection is shown once (blocks nobody appealed are not listed: no reminders).
+        for item in rejected:
+            review_log.mark_notified(item["review_ref"])
+    except (ValueError, OSError, KeyError) as e:
+        return json.dumps({"error": f"review updates could not be read ({e})"})
+    return json.dumps({
+        "approved": approved, "rejected": rejected, "waiting": waiting,
+        "next_step": "Tell the user about approved and rejected orders, if any (say nothing "
+                     "if all lists are empty). For approved: they can re-order exactly the "
+                     "same items and quantities at that store before expires_at. Rejected "
+                     "orders will not go ahead; do not offer to retry them.",
+    })

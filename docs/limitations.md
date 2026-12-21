@@ -76,3 +76,19 @@ real buyers.
   compares checkouts at the same store; a newer cart at another store gives no warning.
 - One checkout per store: a cart with items from both mock stores is two checkouts, two
   fraud checks and two payments.
+
+## Reviews and approvals (step 6.5)
+- The reviewer is the demo user, not an independent team, so review decisions show how
+  the loop works, not how good the model is.
+- No reviewer login: anyone who can run `scripts/review.py` on this computer can approve.
+  In production, reviewing would sit behind staff accounts and an audit trail.
+- An approval matches a cart (buyer, store, items, quantities, total), not a person or a
+  device: it lets that buyer re-order that exact cart once within 24 hours. The 24 hours
+  is an assumption.
+- An approved re-order still needs the fraud API: if Render is down, it is refused like
+  any other order (fail-closed), even though a person approved it.
+- A block nobody appeals is never looked at and has no human decision, so step 10 counts
+  it as "undecided" (flag precision is computed only from decided reviews).
+- The buyer is told about decisions only when the agent calls `get_review_updates` (the
+  prompt says to do so at the start of a conversation); a model that skips it delays the
+  news, it never changes a decision.

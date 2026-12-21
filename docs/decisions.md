@@ -1193,3 +1193,44 @@ from what the agent really has: amount and the card's (buyer's) history.
   second re-run is refused as used); no to both pays nothing; one answer per question.
   Full suite 463 passed.
 
+## 2026-12-21: Reviews, appeals and approvals (step 6.5)
+- Agreed before building: Gemini calls `get_review_updates` at the start of a conversation
+  (prompt-driven, like a real app); an approval is used when the payment completes; an
+  approved re-order still calls the fraud API (fail-closed stays one rule); a block is
+  decided only after the buyer appeals, with no deadline and no reminders.
+- `agent_payments/review_log.py`: new append-only events `appealed`, `decided`
+  (approved/rejected, internal note), `used`, `released`, `notified`. Status `expired` is
+  computed (approved 24 h ago or more), never written. Refusals (`ReviewRefused` with a
+  code): deciding twice, deciding a block nobody appealed, appealing a pending hold, an
+  already appealed or decided review, or another buyer's reference (same "not found"
+  answer, so a reference cannot be probed).
+- `scripts/review.py` (a person, never Gemini): `list` (pending + appealed), `list --all`,
+  `show`, `approve`, `reject`, each with an optional internal `--note`.
+- Approval in `check_fraud_risk`: after the model and rules, if the action is not allow,
+  look for an approval with the same buyer, store, items and quantities (any order) and
+  total, less than 24 h old, unused, and not the held checkout itself (the re-order is a
+  new checkout, as decided in the step 6 design). A match makes the action allow, with the
+  reason "A reviewer approved this exact order earlier (reference r_...), so it is allowed
+  this once." The reply and the guard record keep the model action, rule hits,
+  `approved_review` and `action_before_review`. No new review is opened for it. If the
+  check allows anyway, the approval is not used.
+- Used at payment: `complete_purchase` checks the approval is still usable on every run
+  (refusal `approval_gone` if another checkout used it or it expired), writes `used` just
+  before paying, and `released` if the store payment then fails. "No" writes nothing.
+  If the release cannot be written, the approval stays used (safe side).
+- `request_review(ref)`: appeal only (blocked -> appealed). `get_review_updates()`:
+  approved (items, store, total, expires_at, shown until used or expired), rejected (shown
+  once: a `notified` event), waiting (pending and appealed). Unappealed blocks are not
+  listed. The buyer never sees the reviewer's note or the score. Gemini has no tool that
+  approves or rejects (a test checks the tool names).
+- Prompt: call `get_review_updates` first; holds are reviewed by a person; for a block say
+  they can appeal and call `request_review` only if they ask; an approved order can be
+  re-ordered once within 24 h as a new checkout.
+- Tests: `tests/test_reviews.py` (37): review statuses and refusals, the 24 h edge, every
+  non-matching case (quantity, item, store, buyer, total, the held checkout itself,
+  expired, used, rejected), approved re-order from a hold and from an appealed block,
+  "no" keeps the approval, a failed payment releases it, a second checkout gets
+  `approval_gone`, fraud API down still fails closed, updates (approved until used,
+  rejected once, no note, no unappealed blocks, no other buyers), the script's commands
+  and refusals, and both new tools called through ADK. Full suite 500 passed.
+

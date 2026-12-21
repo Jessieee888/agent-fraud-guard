@@ -14,6 +14,8 @@ from agent_payments.tools import (
     create_checkout,
     check_fraud_risk,
     complete_purchase,
+    request_review,
+    get_review_updates,
 )
 
 DEFAULT_MODEL = "gemini-3.8-flash"
@@ -47,8 +49,12 @@ using UCP (Universal Commerce Protocol) and AP2 (Agent Payments).
 - create_checkout: Start one checkout (a cart) with every item the user wants at one store
 - check_fraud_risk: Fraud check of a checkout, required before payment
 - complete_purchase: Finalize with AP2 mandate signing
+- request_review: Appeal a blocked order (only when the user asks)
+- get_review_updates: Reviewers' decisions on the user's held or blocked orders
 
 **Rules:**
+- At the start of a conversation, call get_review_updates and tell the user about
+  any approved or rejected orders (say nothing if there are none)
 - Always call discover_stores first if you haven't yet
 - Users name stores by store_name; tools need that store's merchant_url.
   Buy only at the store the user named
@@ -73,6 +79,11 @@ using UCP (Universal Commerce Protocol) and AP2 (Agent Payments).
   order is held for review; block: it is refused. For hold and block, tell the
   user the reference and the reasons, say nothing was charged, and do not call
   complete_purchase for that checkout
+- A held order is reviewed by a person. A blocked order is reviewed only if the
+  user appeals: say they can appeal, and call request_review only if they ask
+- If a reviewer approved an order, the user can re-order exactly the same items
+  and quantities at that store once within 24 hours: create a new checkout and
+  check it as usual (the check then allows it)
 - complete_purchase asks the user to approve every payment. If they do not
   approve, nothing is bought; call it again only if they ask to buy after all
 - Before completing a purchase, tell the user every item with its quantity, the
@@ -93,6 +104,9 @@ using UCP (Universal Commerce Protocol) and AP2 (Agent Payments).
         # No require_confirmation here: complete_purchase asks the user itself (step 6.4),
         # so the question can carry the fraud warning. It never pays without a yes.
         FunctionTool(complete_purchase),
+        # Appeal and read only: approving is done by a person (scripts/review.py).
+        request_review,
+        get_review_updates,
     ],
     # Every tool call is logged to logs/tool_calls.jsonl (never changes a result)
     before_tool_callback=tool_log.before_tool,
