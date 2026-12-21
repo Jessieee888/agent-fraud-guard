@@ -90,7 +90,7 @@ Update the checkboxes as steps finish. Do one step per session.
 - [x] 3. Model A (explore, features, split, baseline, boosting, evaluation)
 - [x] 4. FastAPI with Model A, deploy to Render, score parity test
 - [x] 5. `check_fraud_risk`, `fraud_client`, `guard`, fail-closed
-- [ ] 6. Decision tiers and cost-based thresholds
+- [x] 6. Decision tiers and cost-based thresholds
 - [ ] 7. Prompt-injection defenses and attack scenarios
 - [ ] 8. Explanations (SHAP, then Gemini wording)
 - [ ] 9. Model B, comparison on the test set, combination rule

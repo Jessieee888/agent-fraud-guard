@@ -78,6 +78,16 @@ real buyers.
   fraud checks and two payments.
 
 ## Reviews and approvals (step 6.5)
+- Decisions are per checkout, not per buyer: a block refuses that one checkout and puts
+  no ban on the buyer. Example from the step 6.6 burst: an older cart that was allowed
+  before the burst is refused as stale and re-checked; the re-check sees the burst and
+  holds it right after (0.111 at 30 s, 0.129 at 5 min), but about 30 minutes later it
+  scores confirm (0.088) and can be paid after a warned question. A buyer-level
+  cool-down after a block (for example, no purchases for 1 hour) would close this; not
+  built.
+- Demo scores depend on the demo buyer's own test history: Alice's average past checkout
+  ($54, from earlier test runs) is a value the model finds risky, so even a single cheap
+  order of hers was held. A fresh buyer with the same order scores differently.
 - The reviewer is the demo user, not an independent team, so review decisions show how
   the loop works, not how good the model is.
 - No reviewer login: anyone who can run `scripts/review.py` on this computer can approve.

@@ -1234,3 +1234,35 @@ from what the agent really has: amount and the card's (buyer's) history.
   rejected once, no note, no unappealed blocks, no other buyers), the script's commands
   and refusals, and both new tools called through ADK. Full suite 500 passed.
 
+## 2026-12-21: Real runs of reviews and approvals (step 6.6), step 6 done
+- Real Gemini (gemini-3.5-flash-lite) and the real fraud API on Render, one story in 4
+  parts, logs checked after each part.
+- Part 1, a burst at Harbor Goods (messages sent right after each reply, about 11-19 s
+  apart): 1, 2, 1, 1 black phone cases, then 3 black headphones. Scores 0.128, 0.336,
+  0.353, 0.369 (hold, a review each), then 0.578 (block). Gemini said the user can appeal;
+  on request it called `request_review` and the block became `appealed`.
+- Staged on purpose: blocks are rare by design (score 0.5 or more: 52 validation rows),
+  so the burst was chosen beforehand by scoring candidate sequences against a copy of
+  Alice's purchase history with the saved model (no IEEE-CIS data used). Gaps under a
+  minute gave a block (0.58-0.62), gaps of 2 minutes or more only holds. The real scores
+  matched the simulation within 0.01.
+- Part 2, `scripts/review.py`: rejected the appealed block ("burst of carts"), approved
+  the 2-case hold ("known customer"), left 3 holds pending.
+- Part 3, new chat: `get_review_updates` was the first tool call. Gemini reported the
+  approval (with its expiry) and the rejection without a reason (the note stayed
+  internal). The re-order of 2 cases scored 0.079 (confirm, a few minutes after the
+  burst); the approval made it allow, the plain question was asked once, "y" paid it, and
+  the review became `used`. The user mistyped "2 headphones"; Gemini bought the approved
+  2 phone cases, and the approval question showed the exact items before the "y".
+- Part 4, new chat: no rejection (shown once), no approval (used), 3 waiting holds.
+- Observation: the first cart of the burst (1 case, $14.02, nothing in the last hour) was
+  already held (0.128). Changing one field at a time: mostly `mean_prev_amount` ($53.98,
+  the average of all Alice's earlier checkouts from testing): $14 gives 0.049 (confirm),
+  $80 gives 0.012 (allow); 9 checkouts in the last day add a little (1 instead of 9:
+  0.094). A bump the tree model learned on IEEE-CIS, not a smooth rule; the hold line
+  (0.093) is low by design (6.6% of validation checkouts). Step 8 (SHAP) will explain
+  such scores to the user.
+- Step 6 is complete: thresholds, API actions, multi-item cart, rules, actions in code,
+  older-cart warning, one question at a time, reviews, appeals and approvals. Full suite
+  500 passed.
+
