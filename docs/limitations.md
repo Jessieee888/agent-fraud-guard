@@ -112,3 +112,7 @@ real buyers.
 - Defenses that do not depend on the scanner: the code guard (no payment without a
   fresh fraud check) and the human approval question, which shows the exact items and
   total and now warns when store text was removed.
+- The behavior monitor only flags; it does not stop a call or warn the human. Its
+  checks are word heuristics on the user's messages: they can miss a quantity or item
+  the user typed differently, and flag a normal request phrased in an unexpected way.
+

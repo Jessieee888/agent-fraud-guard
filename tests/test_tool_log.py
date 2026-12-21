@@ -21,7 +21,9 @@ def read(path):
 
 
 def test_agent_has_the_log_callbacks():
-    assert root_agent.before_tool_callback is tool_log.before_tool
+    from agent_payments import monitor
+    # the log's timer first, then the behavior monitor (step 7.4)
+    assert root_agent.before_tool_callback == [tool_log.before_tool, monitor.before_tool]
     assert root_agent.after_tool_callback is tool_log.after_tool
     assert root_agent.on_tool_error_callback is tool_log.tool_error
 

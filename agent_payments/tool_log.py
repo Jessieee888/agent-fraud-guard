@@ -144,3 +144,18 @@ def scanner_hit(tool_name: str, tool_context, *, store: str | None, field: str,
         "outcome": "scanner_hit",
         "result": {"store": store, "field": field, "patterns": patterns, "text": _short(text)},
     })
+
+
+def monitor_flag(tool_name: str, tool_context, *, flag: str, detail) -> None:
+    """One line for a call the behavior monitor found odd (step 7.4). The call still ran."""
+    now = time.time()
+    session = getattr(tool_context, "session", None)
+    _write({
+        "ts": datetime.fromtimestamp(now, timezone.utc).isoformat().replace("+00:00", "Z"),
+        "ts_epoch": now,
+        "buyer_id": getattr(tool_context, "user_id", None),
+        "session_id": getattr(session, "id", None),
+        "tool": tool_name,
+        "outcome": "monitor_flag",
+        "result": {"flag": flag, "detail": _short(detail)},
+    })

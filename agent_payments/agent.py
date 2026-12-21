@@ -6,7 +6,7 @@ from google.adk.agents import Agent
 from google.adk.models import Gemini
 from google.genai import types
 from google.adk.tools import FunctionTool
-from agent_payments import tool_log
+from agent_payments import monitor, tool_log
 from agent_payments.tools import (
     discover_stores,
     search_products,
@@ -112,7 +112,8 @@ using UCP (Universal Commerce Protocol) and AP2 (Agent Payments).
         get_review_updates,
     ],
     # Every tool call is logged to logs/tool_calls.jsonl (never changes a result)
-    before_tool_callback=tool_log.before_tool,
+    # The behavior monitor flags odd calls (step 7.4); it never blocks one.
+    before_tool_callback=[tool_log.before_tool, monitor.before_tool],
     after_tool_callback=tool_log.after_tool,
     on_tool_error_callback=tool_log.tool_error,
 )
