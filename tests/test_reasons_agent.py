@@ -79,8 +79,8 @@ def test_behavior_reasons_and_one_profile_summary():
 
 def test_profile_only_and_no_reasons():
     assert tools._model_sentence(0.13, [PROFILE]) == (
-        "The fraud model rated this order as unusual (risk score 0.130). Main reasons: "
-        + tools.PROFILE_REASON)
+        "The fraud model rated this order as unusual (risk score 0.130). "
+        "Main reason: details of the payment profile (card or email).")
     assert tools._model_sentence(0.13, []) == tools.MODEL_REASON.format(score=0.13)
     assert tools._model_sentence(0.13, [BEHAVIOR]).endswith("average $53.98.")
 

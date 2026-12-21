@@ -415,6 +415,7 @@ ACTION_NEXT_STEP = {
 MODEL_REASON = "The fraud model rated this order as unusual (risk score {score:.3f})."
 MODEL_REASONS_INTRO = " Main reasons: "
 PROFILE_REASON = "Details of the payment profile (card or email) also raised it."
+PROFILE_ONLY_REASON = " Main reason: details of the payment profile (card or email)."
 APPROVED_REASON = ("A reviewer approved this exact order earlier (reference {ref}), so it "
                    "is allowed this once.")
 
@@ -427,8 +428,10 @@ def _model_sentence(score: float, model_reasons=()) -> str:
     text = MODEL_REASON.format(score=score)
     behavior = [r["text"] for r in model_reasons if r.get("kind") == "behavior"]
     profile = any(r.get("kind") == "profile" for r in model_reasons)
+    if not behavior:   # "also" would make no sense when the profile is the only reason
+        return text + PROFILE_ONLY_REASON if profile else text
     parts = behavior + ([PROFILE_REASON] if profile else [])
-    return text + MODEL_REASONS_INTRO + " ".join(parts) if parts else text
+    return text + MODEL_REASONS_INTRO + " ".join(parts)
 
 
 def _reasons(action: str, score: float, hits: list[dict], model_reasons=()) -> list[str]:

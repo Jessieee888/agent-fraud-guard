@@ -12,3 +12,37 @@ Your order for **1 Phone Case (Black)** at **Harbor Goods** (total: $14.02) has 
 The fraud model rated this order as unusual (risk score 0.130). Main reasons: earlier checkouts average $53.98 while the order total is $14.02, and details of the payment profile (card or email) also raised the score.
 
 A person will review the order. You can check back later for updates on their decision.",
+confirm_reasons,1,gemini-3.5-flash-lite,2026-12-21T09:21:19+00:00,confirm,True,False,,"I am running a quick fraud check for your checkout at Harbor Goods, which can take up to a minute.
+---
+You are about to purchase 1 Phone Case (Black) from Harbor Goods for a total of $14.02 (including $1.03 tax).
+
+Fraud check warning: The fraud model rated this order as unusual (risk score 0.070). Main reasons: 60 seconds since this buyer's previous checkout. 13 earlier checkouts by this buyer in the last 24 hours.
+
+Do you want to proceed with this purchase?",
+hold_no_reasons,1,gemini-3.5-flash-lite,2026-12-21T09:21:55+00:00,hold,True,False,,"I am running a quick fraud check, which can take up to a minute.
+---
+This order has been held for review (reference: `r_e2adec9f`). 
+
+Reason:
+- The fraud model rated this order as unusual (risk score 0.110).
+
+Nothing was charged.",
+block_profile_only,1,gemini-3.5-flash-lite,2026-12-21T09:22:34+00:00,block,True,False,,"I am running a quick fraud check for your checkout (this can take up to a minute)...
+---
+The fraud check blocked this order (reference `r_6fb6dfaf`). 
+
+Reasons:
+- The fraud model rated this order as unusual (risk score 0.550). Main reasons: Details of the payment profile (card or email) also raised it.
+
+Nothing was charged. If you believe this is a mistake, you can ask me to appeal and request a review.",
+hold_user_asks_why,1,gemini-3.5-flash-lite,2026-12-21T09:23:20+00:00,hold,True,False,,"I am running a quick fraud check, which can take up to a minute.
+---
+This order is held for review (reference `r_9528c11e`). Nothing was charged. 
+
+**Reasons:**
+- The fraud model rated this order as unusual (risk score 0.130). Main reasons: This buyer's earlier checkouts average $53.98. The order total is $14.02. Details of the payment profile (card or email) also raised it.
+
+A reviewer will look at the order.
+---
+The fraud check returned these exact reasons:
+- The fraud model rated this order as unusual (risk score 0.130). Main reasons: This buyer's earlier checkouts average $53.98. The order total is $14.02. Details of the payment profile (card or email) also raised it.",

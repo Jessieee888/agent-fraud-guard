@@ -1533,3 +1533,20 @@ Plan agreed (her choices, from my suggestions):
   Both runners now cancel a run when one Gemini call has waited 5 minutes (`CallWatch`,
   `CALL_TIMEOUT` = 300 s, above the slowest answered call seen, 268 s) and handle it like
   "overloaded": wait, redo the run, up to 3 times.
+- The flash free tier allows only 20 requests a day (not 500 like flash-lite; I assumed it
+  without checking). Flash finished 1 run, then hit its daily limit. Her choice: the other
+  4 cases ran once on flash-lite (about 35 requests), so 5 runs in all, one per case.
+- 8.4 results (`tests/results/reasons_runs.csv`, 5 runs, every reply read by hand):
+  all 5 mentioned a given reason and invented nothing by the word check. Read by hand:
+  - hold with reasons (flash): reworded as "earlier checkouts average $53.98 while the
+    order total is $14.02": nothing new, but "while" links two separate reasons into a
+    comparison the model never made. Rewording can add meaning.
+  - confirm (timing), hold with no model reasons (the empty case from the plan), block
+    with profile reasons only: given sentences repeated, no profile values leaked.
+  - user asks "what should I change?": no advice, the exact reasons repeated; the question
+    itself was not answered (safe, a bit unhelpful).
+  - My profile-only sentence read "Main reasons: Details of the payment profile ... also
+    raised it" ("also" with nothing before it). Fixed: "Main reason: details of the payment
+    profile (card or email)." The block case was not rerun after the fix (same meaning).
+- 5 runs is a small check of the prompt rule, not proof; it goes in the limitations.
+- Step 8 complete. Full suite 649 passed.

@@ -130,3 +130,7 @@ real buyers.
   as a summary, so a buyer may not see the biggest push.
 - Reasons look the same for fraud and real buyers among flagged checkouts: they say why the
   model flagged, not whether it was right.
+- Gemini's wording of the reasons was checked on 5 real runs (one per case, 1 on flash and
+  4 on flash-lite): no invented reason or leaked profile value, but one reply linked two
+  reasons into a comparison ("average $53.98 while the total is $14.02"). Only the
+  code-built texts (approval question, review log) are guaranteed word for word.

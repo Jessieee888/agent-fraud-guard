@@ -92,7 +92,7 @@ Update the checkboxes as steps finish. Do one step per session.
 - [x] 5. `check_fraud_risk`, `fraud_client`, `guard`, fail-closed
 - [x] 6. Decision tiers and cost-based thresholds
 - [ ] 7. Prompt-injection defenses and attack scenarios
-- [ ] 8. Explanations (SHAP, then Gemini wording)
+- [x] 8. Explanations (SHAP, then Gemini wording)
 - [ ] 9. Model B, comparison on the test set, combination rule
 - [ ] 10. Streamlit dashboard
 - [ ] 11. README, test log, limitations, demo recording, buffer
@@ -141,4 +141,4 @@ Confirmed (run from the repo root):
 | Run the prompt-injection attacks against the real agent (step 7.5) | `uv run python scripts/attack_run.py` (needs `GOOGLE_API_KEY` in `agent_payments/.env`; stores and fraud model run in memory; resumable; also `--only A01,U03`, `--runs 5`, `--rpm 12`, `--summary`) |
 | Check that Gemini explains fraud checks with only the given reasons (step 8.4) | `uv run python scripts/reasons_check.py` (needs `GOOGLE_API_KEY`; Gemini flash by default, `--model` to change; stores and API answers in memory; resumable; also `--only hold_reasons`, `--runs 2`, `--summary`) |
 
-Agent: `.env` goes in `agent_payments/` (ADK searches there, then parent folders). Optional `AGENT_MODEL=<model>` in `.env` picks the Gemini model (default `gemini-3.8-flash`); each model has its own free daily quota. `scripts/chat.py` drives the agent with ADK's `InMemoryRunner` (confirmed with real Gemini and Render on 2026-12-20); `adk web` / `adk run` are not yet confirmed here.
+Agent: `.env` goes in `agent_payments/` (ADK searches there, then parent folders). Optional `AGENT_MODEL=<model>` in `.env` picks the Gemini model (default `gemini-3.8-flash`); each model has its own free daily quota (measured 2026-12-21: flash-lite 500 requests a day and 15 a minute, flash only 20 a day; one agent run is about 7 to 10 requests). `scripts/chat.py` drives the agent with ADK's `InMemoryRunner` (confirmed with real Gemini and Render on 2026-12-20); `adk web` / `adk run` are not yet confirmed here.
