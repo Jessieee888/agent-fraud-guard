@@ -1550,3 +1550,44 @@ Plan agreed (her choices, from my suggestions):
     profile (card or email)." The block case was not rerun after the fix (same meaning).
 - 5 runs is a small check of the prompt rule, not proof; it goes in the limitations.
 - Step 8 complete. Full suite 649 passed.
+
+## 2026-12-21: Step 9 plan (written before any Model B result)
+
+Her choices, from my suggestions:
+- Deploy rule, fixed now: Model B goes into the API and agent only if A+B has a lower total
+  validation cost than A alone for all 3 Isolation Forest seeds (same cost rule as step 6:
+  missed fraud 1, false hold 0.1, extra question 0.05). Winning only for some seeds = noise.
+- No Keras autoencoder (TensorFlow does not fit Render's 512 MB; the cut order drops it
+  first). README future work.
+- Second anomaly method: a cheap "distance from normal" (robust z-scores from train medians),
+  compared with Isolation Forest on validation, as logistic regression was for Model A.
+- No B score as a feature for A (cut first; retraining A means new thresholds, parity and
+  reason tests).
+- README leads with "does B catch fraud that A misses", not B's PR-AUC alone.
+- Expectation written before results: with 11 checkout features, B is likely much weaker
+  than A. "B did not help, so it was not deployed" is an acceptable outcome.
+- Sub-steps: 9.1 B features and Isolation Forest; 9.2 B on validation (and the distance
+  baseline, overlap with A); 9.3 combination rule on validation; 9.4 the one-time test
+  evaluation (baseline, A, B, A+B); 9.5 deploy B only if the rule above says so; 9.6 docs.
+
+## 2026-12-21: Step 9.1, Model B (Isolation Forest)
+
+- `training/model_b.py`: B's 10 features from A's 11 (logs for counts, gaps and amounts so
+  random cuts fall where the data is; first purchase filled: gap = longest train gap (119
+  days), earlier average = this amount, ratio = 1; categories as their share of train rows,
+  unseen = 0), all learned from train rows only (`fit_b_spec`). sklearn IsolationForest,
+  score = -score_samples (higher = more unusual). Saved with joblib (only our own file) plus
+  `model_b.json` (spec, settings, file fingerprint; loading refuses a different file).
+- `notebooks/04_model_b_unsupervised.ipynb`: trained on 413,378 train rows, labels never
+  used; labels only to evaluate on validation. Settings 100/300 trees x 256/4,096 rows per
+  tree, 3 seeds each, choice rule written in the notebook before running.
+- Results (validation, 88,581 rows, fraud 3.43%): PR-AUC 0.0651 (100 x 256), all four
+  settings within 0.002 (seed spread up to 0.0018), so the rule took the smallest: 100
+  trees x 256 rows. Top 3.5% flagged: precision about 9%, recall about 9%. Model A: 0.189.
+  Fraud median score 0.484 vs 0.444, with heavy overlap. As expected before results: B is
+  about 1.9x random and much weaker than A.
+- Frozen for 9.3 and 9.4: `fraud_api/artifacts/model_b.joblib` (seed 0, 0.4 MB, sha
+  deb07737dc20). Not used by the API unless the deploy rule says so.
+- Found while testing: a checkout far outside the train range scores like train's most
+  extreme rows (cuts only fall between train min and max). Kept as a test and a limitation.
+- Tests: `tests/test_model_b.py` (8).

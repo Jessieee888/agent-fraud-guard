@@ -134,3 +134,9 @@ real buyers.
   4 on flash-lite): no invented reason or leaked profile value, but one reply linked two
   reasons into a comparison ("average $53.98 while the total is $14.02"). Only the
   code-built texts (approval question, review log) are guaranteed word for word.
+
+## Model B (step 9)
+- Isolation Forest scores how unusual a checkout is, not whether it is fraud: real buyers
+  can be unusual and fraud can look normal (heavy overlap on IEEE-CIS validation).
+- A checkout far beyond anything seen in train (for example a much larger amount) scores
+  no higher than train's most extreme rows: its cuts only fall between train's min and max.

@@ -1,0 +1,75 @@
+{
+  "spec": {
+    "gap_fill": 16.14457914676449,
+    "frequencies": {
+      "card_network": {
+        "visa": 0.6533439128352259,
+        "mastercard": 0.3168214080091345,
+        "american express": 0.01630710874792563,
+        "discover": 0.011522141962078292,
+        "missing": 0.0020054284456357137
+      },
+      "card_type": {
+        "debit": 0.7333409131593844,
+        "credit": 0.2645544755647374,
+        "missing": 0.0019981711653740642,
+        "debit or credit": 7.015370919594172e-05,
+        "charge card": 3.628640130824572e-05
+      },
+      "email_domain": {
+        "gmail.com": 0.3851535398594023,
+        "yahoo.com": 0.1703138531803821,
+        "missing": 0.15553803056766446,
+        "hotmail.com": 0.07938738878217999,
+        "anonymous.com": 0.06469865353260212,
+        "aol.com": 0.04789321154004325,
+        "other": 0.01484355722849305,
+        "comcast.net": 0.013875919860273164,
+        "icloud.com": 0.010448064483354218,
+        "outlook.com": 0.008587781642951488,
+        "msn.com": 0.007170192898509354,
+        "att.net": 0.006560581356530827,
+        "live.com": 0.005295395497583326,
+        "sbcglobal.net": 0.005198631760761337,
+        "verizon.net": 0.004874473242407675,
+        "ymail.com": 0.00407375332020572,
+        "bellsouth.net": 0.003374635321666852,
+        "me.com": 0.0028085674612582188,
+        "yahoo.com.mx": 0.0027771192467910726,
+        "cox.net": 0.0024045788600264165,
+        "optonline.net": 0.0018288346259355843,
+        "charter.net": 0.0015458006957312677,
+        "live.com.mx": 0.001347435035246191
+      }
+    },
+    "train_rows": 413378
+  },
+  "columns": [
+    "log_amount",
+    "log_count_1h",
+    "log_count_24h",
+    "log_secs_since_prev",
+    "log_mean_prev_amount",
+    "log_amount_ratio",
+    "is_new_card",
+    "freq_card_network",
+    "freq_card_type",
+    "freq_email_domain"
+  ],
+  "settings": {
+    "n_estimators": 100,
+    "max_samples": 256,
+    "seed": 0
+  },
+  "model_sha": "deb07737dc20",
+  "trained_on": "train split only (time split 70/15/15), labels not used",
+  "chosen_by": "mean validation PR-AUC over seeds 0-2; smaller setting within seed spread wins",
+  "validation_pr_auc_seed0": 0.063945,
+  "library_versions": {
+    "lightgbm": "4.7.0",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "scikit-learn": "1.10.0",
+    "python": "3.12.10"
+  }
+}
