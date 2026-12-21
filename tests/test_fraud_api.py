@@ -236,3 +236,61 @@ def test_thresholds_file_has_unix_line_endings():
     # Render gets the file from git with LF endings; a CRLF copy here would give a different
     # thresholds_sha and the agent would refuse every check (see .gitattributes).
     assert b"\r\n" not in (ARTIFACTS / "thresholds.json").read_bytes()
+
+
+# --- reasons (step 8.2) ---------------------------------------------------------------------
+
+from fraud_api.schemas import Checkout as _Checkout   # noqa: E402
+from training import explain as _explain               # noqa: E402
+
+ALICE_HELD = {"amount": 14.02, "count_1h": 0, "count_24h": 9, "secs_since_prev": 7200.0,
+              "mean_prev_amount": 53.98, "card_network": "visa", "card_type": "debit",
+              "email_domain": "gmail.com"}
+
+
+def local_reasons(body):
+    X = model.build_features(_Checkout(**body))
+    return _explain.top_reasons(_explain.contributions(model.booster, X).iloc[0], X.iloc[0])
+
+
+def test_predict_returns_the_same_reasons_as_training_code(client):
+    for body in (GOOD, FIRST_PURCHASE, ALICE_HELD):
+        got = predict(client, body).json()["reasons"]
+        assert got == local_reasons(body)
+        assert len(got) <= _explain.TOP_N
+        assert all(set(r) == {"feature", "value", "push", "kind", "text"} for r in got)
+
+
+def test_alice_held_reasons_through_the_api(client):
+    body = predict(client, ALICE_HELD).json()
+    assert body["action"] == "hold"
+    assert [r["feature"] for r in body["reasons"]] == ["mean_prev_amount", "email_domain", "amount"]
+    assert body["reasons"][0]["text"] == "This buyer's earlier checkouts average $53.98."
+    assert [r["kind"] for r in body["reasons"]] == ["behavior", "profile", "behavior"]
+
+
+def test_reasons_do_not_change_score_or_action(client):
+    for body in (GOOD, FIRST_PURCHASE, ALICE_HELD):
+        reply = predict(client, body).json()
+        assert reply["score"] == model.score(_Checkout(**body))
+        assert reply["action"] == model_action(reply["score"], tiers)
+
+
+def test_check_api_compares_reasons():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("check_api", ROOT / "scripts" / "check_api.py")
+    check_api = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check_api)
+    expected = local_reasons(ALICE_HELD)
+    assert check_api.same_reasons(json.loads(json.dumps(expected)), expected)
+    assert not check_api.same_reasons(expected[:2], expected)
+    assert not check_api.same_reasons([{**expected[0], "push": expected[0]["push"] + 0.01},
+                                       *expected[1:]], expected)
+    assert not check_api.same_reasons(None, expected)
+
+
+@pytest.mark.skipif(not SAMPLES.exists(), reason="real samples are local only (data/ is git-ignored)")
+def test_saved_samples_get_reasons(client):
+    for s in json.loads(SAMPLES.read_text(encoding="utf-8")):
+        body = sample_to_request(s["features"])
+        assert predict(client, body).json()["reasons"] == local_reasons(body)

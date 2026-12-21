@@ -70,10 +70,23 @@ class Checkout(BaseModel):
         return self
 
 
-class Score(BaseModel):
-    """Model A's risk score (0 to 1, higher = riskier) and the action it leads to (step 6.2).
+class Reason(BaseModel):
+    """One feature that pushed this score up (step 8, SHAP; see training/explain.py).
 
-    Reasons come in step 8.
+    push is on the model's raw output (log-odds), for logs and reviewers, not buyers.
+    kind "profile" = card network, card type or email domain; "behavior" = the rest.
+    """
+
+    feature: str
+    value: bool | int | float | str | None
+    push: float
+    kind: Literal["behavior", "profile"]
+    text: str
+
+
+class Score(BaseModel):
+    """Model A's risk score (0 to 1, higher = riskier), the action it leads to (step 6.2)
+    and up to 3 reasons that pushed it up (step 8). Reasons never change score or action.
     """
 
     score: float
@@ -81,3 +94,4 @@ class Score(BaseModel):
     model: str
     model_sha: str        # first 12 characters of the SHA-256 of model_a.txt
     thresholds_sha: str   # the same for thresholds.json
+    reasons: list[Reason] = []   # biggest push first; empty when nothing pushed up much

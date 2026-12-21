@@ -1471,3 +1471,16 @@ Plan agreed (her choices, from my suggestions):
 - Spot check of 10 flagged validation checkouts (plan test #5): every reason matches its
   checkout's own values (`check_reason`). 2 of the 10 were fraud.
 - Tests: `tests/test_explain.py` (28).
+
+## 2026-12-21: Step 8.2, reasons in the API
+
+- `/predict` now also returns `reasons`: up to 3 `{feature, value, push, kind, text}` from
+  `training/explain.py` (`ModelA.score_and_reasons`), biggest push first. Score and action
+  are computed exactly as before; the API test checks they are unchanged.
+- No new library on Render: LightGBM's own `pred_contrib`. The `training` package was
+  already deployed with the API (feature code), so `explain.py` goes with it.
+- The agent's client ignores fields it does not know, so the new API works with the
+  current agent; the agent starts using reasons in 8.3.
+- `scripts/check_api.py` also compares each sample's reasons with the local model's (same
+  features and order, same sentences, pushes within 1e-6). Local run: all 5 samples OK.
+- Tests: 5 new in `tests/test_fraud_api.py` (47 there).

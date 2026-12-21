@@ -13,6 +13,7 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
+from training import explain
 from training.features import CATEGORY_COLUMNS, FEATURE_COLUMNS, category_features
 
 ARTIFACTS = Path(__file__).resolve().parent / "artifacts"
@@ -63,3 +64,10 @@ class ModelA:
     def score(self, checkout):
         """Risk score between 0 and 1 for one validated Checkout."""
         return float(self.booster.predict(self.build_features(checkout))[0])
+
+    def score_and_reasons(self, checkout):
+        """(score, reasons) for one validated Checkout; reasons as in training/explain.py."""
+        X = self.build_features(checkout)
+        score = float(self.booster.predict(X)[0])
+        contrib = explain.contributions(self.booster, X)
+        return score, explain.top_reasons(contrib.iloc[0], X.iloc[0])

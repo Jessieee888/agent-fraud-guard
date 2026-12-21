@@ -6,7 +6,8 @@ request (fail-closed): the service never scores for anyone without a key.
 
 GET  /health   no key; only says the service is up (also used to wake Render)
 POST /predict  header X-API-Key; body = schemas.Checkout; returns schemas.Score
-               (score, action from thresholds.json, model and thresholds fingerprints)
+               (score, action from thresholds.json, model and thresholds fingerprints,
+               up to 3 SHAP reasons, step 8)
 
 At startup the model and thresholds.json are loaded together. If the
 thresholds were computed for another model file, the service refuses to start
@@ -55,6 +56,6 @@ def health():
 
 @app.post("/predict", response_model=Score, dependencies=[Depends(require_key)])
 def predict(checkout: Checkout):
-    score = model.score(checkout)
+    score, reasons = model.score_and_reasons(checkout)
     return Score(score=score, action=model_action(score, tiers), model=MODEL_NAME,
-                 model_sha=model.sha, thresholds_sha=thresholds_sha)
+                 model_sha=model.sha, thresholds_sha=thresholds_sha, reasons=reasons)
