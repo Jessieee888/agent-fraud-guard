@@ -1599,3 +1599,22 @@ Her choices, from my suggestions:
   distorted (17.5% of rows look like first purchases vs 5.0% from day 30) but B is not
   hurt by it. Saved model unchanged (sha deb07737dc20); `model_b.json` now also records
   the rows used. One more choice made with validation labels, small.
+
+## 2026-12-21: Step 9.2, does B add anything to A? (validation)
+
+Rules written in notebook 04 (part 2) before running. Results:
+- Distance from normal (`fit_distance_spec`, `distance_score`: robust z-scores from train
+  medians, averaged over B's 10 features): PR-AUC 0.0625 vs Isolation Forest 0.0651 (mean
+  of 3 seeds, spread 0.0018). IF goes forward by the rule, but trees add little over plain
+  arithmetic.
+- Rank correlation A vs IF: 0.42 (all rows), 0.51 (fraud only). A's hold line misses
+  1,943 of 3,042 validation fraud; B's top 10% holds 15.7% of that missed fraud and 8.4% of
+  the real buyers A lets through (about 1.9x random).
+- Fair test (same number of extra flags beyond A's hold line, A's next rows vs B's most
+  unusual among what A lets through): A wins at every budget and seed. Fraud caught for
+  886 / 1,772 / 3,100 extra flags: A 70 / 142 / 237, IF 42-45 / 76-81 / 132-150,
+  distance 24 / 75 / 121.
+- Different kind of catch: A's next rows are almost never first purchases (0 / 3 / 9 of
+  their fraud), about half of IF's are (23-30 / 30-39 / 46-58). Found by looking at
+  validation, so a hypothesis, not a result.
+- Tests: 2 more in `tests/test_model_b.py` (10).

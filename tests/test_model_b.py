@@ -111,3 +111,27 @@ def test_save_and_load_round_trip(tmp_path):
     (tmp_path / model_b.MODEL_FILE).write_bytes(b"changed")
     with pytest.raises(ValueError, match="differs"):
         model_b.load_model_b(tmp_path)
+
+
+# --- the distance-from-normal baseline (step 9.2) ---------------------------------------------
+
+def test_distance_spec_uses_robust_spread_with_fallbacks():
+    Xb = pd.DataFrame({c: [1.0, 2.0, 3.0, 4.0, 100.0] for c in model_b.B_COLUMNS})
+    Xb["log_count_1h"] = [0.0, 0.0, 0.0, 1.0, 1.0]       # MAD 0 -> standard deviation
+    Xb["is_new_card"] = [0.0] * 5                          # constant -> 1
+    spec = model_b.fit_distance_spec(Xb)
+    assert spec["median"]["log_amount"] == 3.0
+    assert spec["spread"]["log_amount"] == pytest.approx(1.4826 * 1.0)     # MAD of 1,2,3,4,100 is 1
+    assert spec["spread"]["log_count_1h"] == pytest.approx(np.std([0, 0, 0, 1, 1]))
+    assert spec["spread"]["is_new_card"] == 1.0
+
+
+def test_distance_score_grows_with_distance_and_ignores_outliers_in_spread():
+    Xb = pd.DataFrame({c: [1.0, 2.0, 3.0, 4.0, 1000.0] for c in model_b.B_COLUMNS})
+    spec = model_b.fit_distance_spec(Xb)
+    near = Xb.iloc[[2]]                                  # exactly the median
+    far = Xb.iloc[[2]] + 5.0
+    assert model_b.distance_score(near, spec)[0] == 0.0
+    assert model_b.distance_score(far, spec)[0] == pytest.approx(5.0 / 1.4826)
+    with pytest.raises(ValueError):
+        model_b.distance_score(Xb[model_b.B_COLUMNS[::-1]], spec)

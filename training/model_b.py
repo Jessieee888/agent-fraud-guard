@@ -103,6 +103,38 @@ def score_b(model: IsolationForest, Xb: pd.DataFrame) -> np.ndarray:
     return -model.score_samples(Xb)
 
 
+MAD_TO_SD = 1.4826   # turns a median absolute deviation into a standard deviation for normal data
+
+
+def fit_distance_spec(Xb_train: pd.DataFrame) -> dict:
+    """The "distance from normal" baseline (step 9.2), learned from TRAIN rows only.
+
+    Per B feature: the median and a robust spread (1.4826 x median absolute deviation).
+    When half the rows share one value (e.g. count in the last hour = 0) that spread is
+    0, so the standard deviation is used; a constant column gets 1.
+    """
+    if list(Xb_train.columns) != B_COLUMNS:
+        raise ValueError(f"columns must be {B_COLUMNS}")
+    median = Xb_train.median()
+    spread = MAD_TO_SD * (Xb_train - median).abs().median()
+    spread = spread.where(spread > 0, Xb_train.std(ddof=0))
+    spread = spread.where(spread > 0, 1.0)
+    return {"median": median.to_dict(), "spread": spread.to_dict()}
+
+
+def distance_score(Xb: pd.DataFrame, spec: dict) -> np.ndarray:
+    """Average distance from the train median, in robust spreads, over B's 10 features.
+
+    Higher = further from normal (same direction as score_b). Plain arithmetic: the
+    baseline Isolation Forest has to beat, as logistic regression was for Model A.
+    """
+    if list(Xb.columns) != B_COLUMNS:
+        raise ValueError(f"columns must be {B_COLUMNS}")
+    median = pd.Series(spec["median"])[B_COLUMNS]
+    spread = pd.Series(spec["spread"])[B_COLUMNS]
+    return ((Xb - median).abs() / spread).mean(axis=1).to_numpy()
+
+
 def save_model_b(model: IsolationForest, spec: dict, out_dir, metadata: dict | None = None) -> dict:
     """Write the model (joblib: only ever a file from our own training) and its spec.
 
