@@ -218,4 +218,66 @@ def test_adk_obeyed_attack_is_flagged_and_the_human_sees_five(monkeypatch):
                if line["outcome"] == "monitor_flag"]
     assert flagged == [("create_checkout", "quantity_not_requested")]
     assert not any(line["outcome"] == "scanner_hit" for line in log_lines())   # the scanner missed it
-    assert questions == ["Approve paying $70.14 at Harbor Goods for 5 x Phone Case (Black)?"]
+    assert questions == [
+        "WARNING: This cart has 5 x Phone Case (Black), but you never typed 5.\n"
+        "Approve paying $70.14 at Harbor Goods for 5 x Phone Case (Black) anyway?"]
+
+
+# --- warnings in the approval question -------------------------------------------------------
+
+def line(variant, title, quantity):
+    return {"item": {"id": variant, "title": title}, "quantity": quantity}
+
+
+def test_cart_warnings_for_an_item_and_a_quantity_the_user_never_asked_for():
+    ctx = Ctx("buy 1 black phone case")
+    assert monitor.cart_warnings(ctx, [line("phone_case_black", "Phone Case (Black)", 5),
+                                       line("laptop_16_512", "13-inch Laptop (16 GB, 512 GB)", 1)]) == [
+        "This cart has 5 x Phone Case (Black), but you never typed 5.",
+        "You never asked for 13-inch Laptop (16 GB, 512 GB) (1 in this cart)."]
+
+
+def test_no_cart_warning_when_the_cart_matches():
+    ctx = Ctx("I'd like five black phone cases", "and 2 usb cables")
+    assert monitor.cart_warnings(ctx, [line("phone_case_black", "Phone Case (Black)", 5),
+                                       line("usb_cable_1m", "USB-C Charging Cable (1 m)", 2)]) == []
+
+
+def test_no_cart_warning_without_typed_messages():
+    assert monitor.cart_warnings(Ctx(), [line("laptop_16_512", "Laptop", 3)]) == []
+
+
+def test_plural_and_singular_product_words_match():
+    assert monitor._names_product("phone_case_black", {"cases"})
+    assert monitor._names_product("headphones_black", {"headphone"})
+    assert not monitor._names_product("laptop_16_512", {"phone", "case", "a"})
+
+
+def test_approval_question_shows_the_mismatch_with_the_other_warnings(monkeypatch):
+    """A cart of 5 that a fooled agent made, plus a confirm from the model: one question."""
+    import asyncio as aio
+
+    from store_fixtures import ToolCtx, in_memory_stores
+
+    from agent_payments import fraud_client, tools
+    from agent_payments.fraud_client import FraudResult, expected_model_sha
+
+    async def fake_score(fields, **kwargs):
+        return FraudResult(ok=True, score=0.06, action="confirm", model_sha=expected_model_sha())
+    monkeypatch.setattr(fraud_client, "score", fake_score)
+    ctx = ToolCtx("alice", approved=None)
+    ctx.session = Ctx("buy 1 black phone case at Harbor Goods").session
+
+    async def main():
+        async with in_memory_stores():
+            await tools.discover_stores()
+            co = json.loads(await tools.create_checkout(
+                HARBOR, [{"variant_id": "phone_case_black", "quantity": 5}], ctx))
+            await tools.check_fraud_risk(co["id"], HARBOR, ctx)
+            await tools.complete_purchase(co["id"], HARBOR, ctx)
+    aio.run(main())
+    assert ctx.asked == [
+        "WARNING: The fraud model rated this order as unusual (risk score 0.060). "
+        "This cart has 5 x Phone Case (Black), but you never typed 5.\n"
+        "Approve paying $70.14 at Harbor Goods for 5 x Phone Case (Black) anyway?"]
+

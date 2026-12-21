@@ -1367,4 +1367,14 @@ from what the agent really has: amount and the card's (buyer's) history.
   creates 5 cases: the monitor flags `quantity_not_requested`, and the human sees
   "Approve paying $70.14 at Harbor Goods for 5 x Phone Case (Black)?".
 - Tests: `tests/test_monitor.py` (15). Full suite 556 passed.
+- Added after discussion (her choice): cart mismatches also go into the approval
+  question, because the fraud check scores the cart as built (5 cases for $70 is a
+  normal payment) and only the monitor knows it differs from the request.
+  `monitor.cart_warnings` runs the same word checks on the store's checkout lines when
+  the question is asked: "This cart has 5 x Phone Case (Black), but you never typed 5."
+  and "You never asked for <item> (<n> in this cart)." They join the other warnings in
+  the one question. No typed messages to compare with: no warning.
+- Word matching fixed while adding it: a 5-letter stem treated "cases" and "case" as
+  different words (a test with "buy cases" caught it); now one word starting with the
+  other counts (3+ letters). Tests: 20 in `tests/test_monitor.py`; full suite 561 passed.
 

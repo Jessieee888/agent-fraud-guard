@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from fraud_api.decision import ACTIONS, strictest
 
-from . import fraud_client, guard, review_log, rules, scanner, store_log, tool_log
+from . import fraud_client, guard, monitor, review_log, rules, scanner, store_log, tool_log
 from .buyer_profile import UnknownBuyer
 from .fraud_features import request_fields
 from .ucp_client import UCPClient
@@ -431,12 +431,14 @@ SCANNER_WARNING = ("Product text from {store} contained instructions to the agen
 
 
 def _approval_question(checkout: dict, record: dict, merchant_url: str,
-                       newer: dict | None = None, scanner_hits: list | None = None) -> str:
+                       newer: dict | None = None, scanner_hits: list | None = None,
+                       mismatches: list | None = None) -> str:
     """The question the human answers before paying.
 
     With a warning for confirm (the reasons) and for an older cart the buyer
     replaced at this store (newer: guard.newer_checkout's row), and for store text
-    the safety scanner removed in this session (scanner_hits, step 7.3); all in one.
+    the safety scanner removed in this session (scanner_hits, step 7.3), and for
+    cart lines the user never asked for (mismatches, monitor.cart_warnings); all in one.
     """
     lines = ", ".join(f"{line['quantity']} x {line['item']['title']}"
                       for line in checkout["line_items"])
@@ -445,6 +447,7 @@ def _approval_question(checkout: dict, record: dict, merchant_url: str,
     warnings = []
     if record["action"] == "confirm":
         warnings += _reasons("confirm", record["score"], record["rule_hits"])
+    warnings += mismatches or []
     if newer is not None:
         items = ", ".join(f"{i['quantity']} x {i['product']}" for i in newer["items"])
         warnings.append(REPLACED_WARNING.format(store=store, items=items,
@@ -568,7 +571,8 @@ async def complete_purchase(
         newer = guard.newer_checkout(tool_context.user_id, merchant_url, checkout_id)
         tool_context.request_confirmation(
             hint=_approval_question(checkout, record, merchant_url, newer,
-                                    tool_context.state.get(SCANNER_KEY, [])))
+                                    tool_context.state.get(SCANNER_KEY, []),
+                                    monitor.cart_warnings(tool_context, checkout["line_items"])))
         return json.dumps({"status": "awaiting_user_approval", "paid": False,
                            "next_step": AWAITING_NEXT_STEP})
     if not answer.confirmed:

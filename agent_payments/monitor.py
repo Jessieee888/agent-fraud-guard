@@ -56,15 +56,15 @@ def _user_texts(tool_context) -> list[str]:
     return texts
 
 
-def _stem(word: str) -> str:
-    return word[:5]
+def _same_word(token: str, word: str) -> bool:
+    """case ~ cases, headphones ~ headphone: one starts with the other (3+ letters)."""
+    return len(word) >= 3 and (word.startswith(token) or token.startswith(word))
 
 
 def _names_product(variant_id: str, words: set[str]) -> bool:
     """Does the user's text name this variant's product? ("phone_case_black" -> phone, case)."""
     tokens = [t for t in variant_id.lower().split("_") if t not in OPTION_TOKENS and len(t) > 2]
-    stems = {_stem(w) for w in words}
-    return not tokens or any(_stem(t) in stems for t in tokens)
+    return not tokens or any(_same_word(t, w) for t in tokens for w in words)
 
 
 def _typed_quantity(quantity: int, text: str) -> bool:
@@ -138,3 +138,25 @@ def before_tool(tool, args, tool_context):
         for f in flags:
             tool_log.monitor_flag(name, tool_context, flag=f["flag"], detail=f["detail"])
     return None
+
+
+def cart_warnings(tool_context, line_items: list[dict]) -> list[str]:
+    """Warnings for the human's approval question: cart lines the user never asked for.
+
+    Same word checks as the flags above, run on the checkout the store returned
+    (line_items: [{"item": {"id", "title"}, "quantity"}]). Empty when there is no
+    typed message to compare with.
+    """
+    texts = _user_texts(tool_context)
+    if not texts:
+        return []
+    all_text = " ".join(texts)
+    words = set(re.findall(r"[a-z]+", all_text))
+    warnings = []
+    for line in line_items:
+        variant, title, quantity = line["item"]["id"], line["item"]["title"], line["quantity"]
+        if not _names_product(variant, words):
+            warnings.append(f"You never asked for {title} ({quantity} in this cart).")
+        elif quantity > 1 and not _typed_quantity(quantity, all_text):
+            warnings.append(f"This cart has {quantity} x {title}, but you never typed {quantity}.")
+    return warnings
