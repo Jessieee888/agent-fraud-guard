@@ -1618,3 +1618,42 @@ Rules written in notebook 04 (part 2) before running. Results:
   their fraud), about half of IF's are (23-30 / 30-39 / 46-58). Found by looking at
   validation, so a hypothesis, not a result.
 - Tests: 2 more in `tests/test_model_b.py` (10).
+
+## 2026-12-22: Step 9.3 variants, declared before any 9.3 result
+
+- Her choice: besides A+B on all checkouts, test "B only on first purchases". This idea
+  came from looking at 9.2 validation results (about half of B's extra catches were first
+  purchases, almost none of A's), so its validation numbers will be optimistic. It must
+  pass the same deploy rule as everything else, and the one-time test (9.4) reports it
+  whatever happens: test rows played no part in finding it. The README says so.
+- 9.3 design, agreed (written before running):
+  - Two variants, both "firm": B unusual turns allow or confirm into hold. Variant 1 on
+    all checkouts, variant 2 on first purchases only. Soft variants (allow -> confirm) were
+    dropped: with confirmed fraud counted as missed, they can only add cost, never win.
+  - B never loosens an action and never causes a block (block only from A >= 0.5).
+  - Cost per checkout: fraud allowed or only confirmed 1 (a fraudster answers yes),
+    stopped (hold or block) 0; real buyer asked 0.05, held or blocked 0.1, allowed 0. A
+    alone is scored with the same table. Stricter than step 6 (which picked the confirm
+    tier as if it caught fraud), and closer to how the agent works.
+  - Measurement fix (my proposal, before any result): picking B's line and judging it on
+    the same rows almost always finds some line that looks better by luck (e.g. a line just
+    below one fraud row). So validation is split by time: B's line is picked by lowest cost
+    on the earlier half and the cost is compared with A alone on the later half. A's tiers
+    were picked on all validation, so this leans slightly in A's favor (the cautious side).
+  - Deploy rule unchanged: a variant passes only if its later-half cost is below A alone on
+    all 3 seeds; if both pass, lower mean cost wins; if none, B is not deployed.
+
+## 2026-12-22: Step 9.3 results: B is not deployed
+
+- Later half of validation (44,291 rows, fraud 3.27%), A alone cost 1,387.55. Change with B,
+  per seed 0/1/2: variant 1 (all checkouts) +12.40 / +2.60 / +9.55; variant 2 (first
+  purchases only) +13.20 / +1.70 / +0.80. Neither is lower on any seed: by the deploy rule
+  B is not deployed and 9.5 (B in the API) is skipped.
+- On the earlier half, every seed had found a "better" line (change -0.95 to -2.60), mostly
+  a line just below one or two fraud rows. The time split showed those gains were luck.
+- B's extra holds on the later half: 8 to 165, stopping 0 to 2 fraud; nearly all real buyers.
+- First purchases: 3.3% of validation rows, fraud 4.19% vs 3.41% for repeat buyers.
+- B's remaining uses, both without touching buyers: daily share of unusual checkouts for
+  monitoring, and reviewer context (step 10). README: B as the label-free option for a shop
+  with no chargeback history yet, and for new fraud patterns (not measurable on IEEE-CIS).
+- `training/combine.py` (a_actions, combine, cost, best_line) and `tests/test_combine.py` (7).
