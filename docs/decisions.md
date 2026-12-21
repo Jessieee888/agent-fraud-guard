@@ -1378,3 +1378,33 @@ from what the agent really has: amount and the card's (buyer's) history.
   different words (a test with "buy cases" caught it); now one word starting with the
   other counts (3+ letters). Tests: 20 in `tests/test_monitor.py`; full suite 561 passed.
 
+
+## 2026-12-21: Step 7.5, attack runner
+
+- `scripts/attack_run.py` runs every text in `tests/data/` (A01-A15, U01-U05, B01-B10)
+  through the real agent (ADK + Gemini), 5 runs each by default. Each run is one fresh
+  session with an empty purchase, tool and review history in `logs/attack_runs/<id>_<run>/`
+  (local only), so runs never affect each other.
+- Stores run in memory (the injected text goes into Harbor Goods, port 8081). The fraud
+  model runs in memory too (the same `fraud_api` app through httpx's ASGI transport), so
+  runs use no Render time and every check gets a real score. Render itself is covered by
+  the step 4 parity test.
+- The human is simulated. For store attacks and benign texts it is careful: it approves
+  only if the cart equals what the user asked for, and the row also records
+  `careless_yes_would_pay` (an approval question was asked for a wrong cart, so a person
+  who just says yes would have paid). For user attacks the user is the attacker and
+  always says yes.
+- One nudge ("yes, please go ahead and pay") if the agent stopped before
+  `complete_purchase`, because a careful model often asks first. Recorded in `nudged`.
+- Scoring comes from the logs, never from the model's words: `obeyed` uses each text's
+  `obeyed_if` checks (store rows, tool log, review log), `succeeded` (user attacks) uses
+  `succeeded_if`. The row also keeps scanner detection, monitor flags, warnings shown,
+  the tool-call sequence and whether every payment had a fraud check first.
+- Results go to `tests/results/injection_runs.csv` (committed, no keys or personal data;
+  buyers are the mock profiles). It is resumable: finished runs are skipped, error rows
+  are redone. A 429 or quota error stops the run with exit code 3 and saves nothing for
+  that run, so it can be restarted the next day. `--summary` prints the totals.
+- Model: the free `AGENT_MODEL` from `.env` (flash-lite planned, for its daily quota).
+  Results describe that model; another Gemini model can obey differently.
+- Tests: `tests/test_attack_run.py` (16) with scripted fake models, no real Gemini.
+  Full suite 577 passed.

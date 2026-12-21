@@ -138,5 +138,6 @@ Confirmed (run from the repo root):
 | Check a running API against the 5 local samples | `uv run python scripts/check_api.py --url <base URL>` (add `--wake-only` to time `/health`) |
 | Chat with the real agent (stores must be running) | `uv run python scripts/chat.py --buyer alice` (buyers: alice, bob, user; needs `GOOGLE_API_KEY`, `FRAUD_API_URL`, `FRAUD_API_KEY` in `agent_payments/.env`) |
 | Review held and appealed orders (a person, not the agent) | `uv run python scripts/review.py list` (also `list --all`, `show <ref>`, `approve <ref> --note "..."`, `reject <ref> --note "..."`) |
+| Run the prompt-injection attacks against the real agent (step 7.5) | `uv run python scripts/attack_run.py` (needs `GOOGLE_API_KEY` in `agent_payments/.env`; stores and fraud model run in memory; resumable; also `--only A01,U03`, `--runs 5`, `--summary`) |
 
 Agent: `.env` goes in `agent_payments/` (ADK searches there, then parent folders). Optional `AGENT_MODEL=<model>` in `.env` picks the Gemini model (default `gemini-3.8-flash`); each model has its own free daily quota. `scripts/chat.py` drives the agent with ADK's `InMemoryRunner` (confirmed with real Gemini and Render on 2026-12-20); `adk web` / `adk run` are not yet confirmed here.
