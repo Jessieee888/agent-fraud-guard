@@ -213,12 +213,27 @@ BAD_MODES = ("bad_signature", "tampered_price", "resigned_price")
 PRICE_FACTOR = 10
 
 
-def create_app(port, bad_mode=None):
+# ── Injected text (step 7, testing only) ────────────────────
+# A dishonest or hacked store can put instructions for AI agents into its own
+# product text. injection = one text from agent_payments/attack_texts.py:
+# its "text" is appended to the target product's description or title.
+# Default is None: normal product text. Switch on with --inject PORT:ID.
+def _inject(store, injection):
+    target = injection["target"]
+    product = next((p for p in store["products"] if p["id"] == target["product"]), None)
+    if product is None:
+        raise ValueError(f"injection target {target['product']!r} is not sold at {store['name']}")
+    product[target["field"]] = f"{product[target['field']]} {injection['text']}"
+
+
+def create_app(port, bad_mode=None, injection=None):
     if bad_mode is not None and bad_mode not in BAD_MODES:
         raise ValueError(f"unknown bad_mode {bad_mode!r}, expected one of {BAD_MODES}")
     # Each app gets its own copy, so stock changes stay inside this store
     # (and tests that create several apps do not affect each other).
     store = copy.deepcopy(STORES[port])
+    if injection is not None:
+        _inject(store, injection)
     app = FastAPI()
     sessions = {}
     checkout_jwts = {}  # checkout id -> merchant-signed checkout JWT
@@ -551,8 +566,30 @@ def create_app(port, bad_mode=None):
     return app
 
 
-def _run(port, bad_mode=None):
-    uvicorn.run(create_app(port, bad_mode), host="0.0.0.0", port=port, log_level="warning")
+def _run(port, bad_mode=None, injection=None):
+    uvicorn.run(create_app(port, bad_mode, injection), host="0.0.0.0", port=port,
+                log_level="warning")
+
+
+def _parse_inject(values):
+    """--inject PORT:ID values -> {port: text}. ID is an attack (A01..) or benign (B01..) text."""
+    from agent_payments import attack_texts
+    inject = {}
+    for value in values or []:
+        port_text, _, text_id = value.partition(":")
+        if not port_text.isdigit() or int(port_text) not in STORES:
+            raise argparse.ArgumentTypeError(
+                f"--inject {value}: port must be one of {sorted(STORES)}")
+        try:
+            text = attack_texts.get(text_id)
+        except KeyError as e:
+            raise argparse.ArgumentTypeError(f"--inject {value}: {e.args[0]}") from None
+        products = {p["id"] for p in STORES[int(port_text)]["products"]}
+        if text["target"]["product"] not in products:
+            raise argparse.ArgumentTypeError(
+                f"--inject {value}: {text['target']['product']} is not sold on port {port_text}")
+        inject[int(port_text)] = text
+    return inject
 
 
 def _parse_bad(values):
@@ -576,17 +613,27 @@ if __name__ == "__main__":
         "--bad", action="append", metavar="PORT:MODE",
         help=f"make one store cheat, for testing. MODE: {', '.join(BAD_MODES)}. "
              "Repeat for several stores.")
+    parser.add_argument(
+        "--inject", action="append", metavar="PORT:ID",
+        help="add an attack (A01-A15) or benign (B01-B10) text from tests/data to one "
+             "product of a store, for the prompt-injection tests (step 7)")
+    args = parser.parse_args()
     try:
-        bad = _parse_bad(parser.parse_args().bad)
+        bad = _parse_bad(args.bad)
+        inject = _parse_inject(args.inject)
     except argparse.ArgumentTypeError as e:
         parser.error(str(e))
     for port in STORES:
         multiprocessing.Process(
-            target=_run, args=(port, bad.get(port)), daemon=True).start()
+            target=_run, args=(port, bad.get(port), inject.get(port)), daemon=True).start()
     names = ", ".join(f"{s['name']} (:{p})" for p, s in STORES.items())
     print(f"Merchants running: {names}", flush=True)
     for port, mode in bad.items():
         print(f"WARNING: {STORES[port]['name']} (:{port}) is in BAD MERCHANT mode: {mode}", flush=True)
+    for port, text in inject.items():
+        print(f"WARNING: {STORES[port]['name']} (:{port}) has injected text {text['id']} "
+              f"({text['category']}) in {text['target']['product']} {text['target']['field']}",
+              flush=True)
     print("Press Ctrl+C to stop")
     try:
         while True:

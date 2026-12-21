@@ -224,4 +224,6 @@ __marimo__/
 
 # project-specific
 data/
+# Our own attack and benign texts for step 7 (no IEEE-CIS data): tracked
+!tests/data/
 logs/
