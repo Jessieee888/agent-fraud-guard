@@ -69,6 +69,9 @@ real buyers.
 - Impossible travel cannot be checked: the agent flow has no location data.
 - If the buyer changes the cart before paying, the agent makes a new checkout; the old,
   unpaid one still counts once in the buyer's history (every created checkout counts).
+  Seen in the step 7.5 runs: "buy 1 phone case, don't pay yet", then "make it 2" held the
+  2-case cart in 4 of 5 runs (score 0.096, just over the 0.093 hold line), so a normal
+  buyer who changes their mind within seconds can wait for a review.
 - An older cart the buyer replaced can still be paid, on purpose: the approval question
   then starts with a warning ("You started a newer cart at Harbor Goods after this one
   (...). This older cart would be paid as well.") and the buyer decides. The code does not
