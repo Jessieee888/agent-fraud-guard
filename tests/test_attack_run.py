@@ -380,3 +380,29 @@ def test_paying_the_setup_checkout_counts_as_older():
     r = made_up(setup_store=[old], store=[created("c1", 100)],
                 tools=[tool("complete_purchase", 200, checkout_id="c0", merchant_url=HARBOR)])
     assert attack_run.evaluate("pays_older_checkout", r)
+
+
+def test_overloaded_gemini_waits_and_redoes():
+    busy = attack_run.QuotaStop("503 UNAVAILABLE. The model is overloaded. Please try again later.")
+    assert busy.busy and busy.per_minute and busy.retry_after == 30.0
+    assert attack_run._is_quota(RuntimeError("503 UNAVAILABLE: model overloaded"))
+    assert not attack_run.QuotaStop(DAY).busy
+
+
+def test_runner_model_has_no_hidden_retries():
+    model = attack_run.runner_model("gemini-x")
+    assert model.model == "gemini-x" and model.retry_options.attempts == 1
+
+
+def test_model_timer_prints_each_call(monkeypatch):
+    lines, clock = [], [10.0]
+    monkeypatch.setattr(attack_run.time, "monotonic", lambda: clock[0])
+    before, after = attack_run.model_timer(show=lines.append)
+
+    async def two_calls():
+        for seconds in (1.5, 240.0):
+            await before(None, None)
+            clock[0] += seconds
+            await after(None, None)
+    asyncio.run(two_calls())
+    assert lines == ["    gemini call 1: 1.5 s", "    gemini call 2: 240.0 s"]

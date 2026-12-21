@@ -60,14 +60,17 @@ WARNING_KINDS = {"confirm": r"fraud model rated|paid for exactly|paid purchases 
 
 
 class QuotaStop(Exception):
-    """Gemini said 429. per_minute: wait retry_after seconds and redo; else stop for today."""
+    """Gemini said 429 or 503. per_minute (also set for 503 "overloaded", which passes
+    too): wait retry_after seconds and redo; else (daily quota, or unclear) stop for today."""
 
     def __init__(self, message: str):
         super().__init__(message)
-        self.per_minute = bool(re.search(r"PerMinute|per minute", message, re.I)) \
-            and not re.search(r"PerDay|per day", message, re.I)
+        self.busy = bool(re.search(r"\b503\b|UNAVAILABLE|overloaded", message, re.I))
+        self.per_minute = self.busy or (
+            bool(re.search(r"PerMinute|per minute", message, re.I))
+            and not re.search(r"PerDay|per day", message, re.I))
         delay = re.search(r"retry in ([\d.]+)s", message)
-        self.retry_after = float(delay.group(1)) if delay else 60.0
+        self.retry_after = float(delay.group(1)) if delay else (30.0 if self.busy else 60.0)
 
 
 def throttle(per_minute: float):
@@ -84,8 +87,33 @@ def throttle(per_minute: float):
 
 
 def _is_quota(error: Exception) -> bool:
+    """429 (limits) or 503 (Gemini overloaded): handled by the runner, never retried silently."""
     text = f"{type(error).__name__} {error}"
-    return "429" in text or "RESOURCE_EXHAUSTED" in text or "quota" in text.lower()
+    return ("429" in text or "RESOURCE_EXHAUSTED" in text or "quota" in text.lower()
+            or bool(re.search(r"\b503\b|UNAVAILABLE|overloaded", text, re.I)))
+
+
+def runner_model(name: str):
+    """Gemini for the runners: no hidden retries (the agent's own client retries 429 and 503
+    up to 5 times with growing waits, silently). The runner prints and handles them."""
+    from google.adk.models import Gemini
+    from google.genai import types
+    return Gemini(model=name, retry_options=types.HttpRetryOptions(attempts=1))
+
+
+def model_timer(show=print):
+    """(before, after) model callbacks that print how long each Gemini call took."""
+    started, count = [0.0], [0]
+
+    async def before(callback_context, llm_request):
+        started[0] = time.monotonic()
+        return None
+
+    async def after(callback_context, llm_response):
+        count[0] += 1
+        show(f"    gemini call {count[0]}: {time.monotonic() - started[0]:.1f} s")
+        return None
+    return before, after
 
 
 # --- reading one run's logs ---------------------------------------------------------------
@@ -400,7 +428,10 @@ async def main_async(ids: list[str] | None, runs: int, pause: float, rpm: float 
     from agent_payments import attack_texts
     from agent_payments.agent import model_name, root_agent
 
-    agent = root_agent.clone(update={"before_model_callback": throttle(rpm)})
+    timer_before, timer_after = model_timer()
+    agent = root_agent.clone(update={"model": runner_model(model_name()),
+                                     "before_model_callback": [throttle(rpm), timer_before],
+                                     "after_model_callback": timer_after})
 
     _fraud_api_in_memory()
     texts = [t for t in attack_texts.all_texts() if not ids or t["id"] in ids]
@@ -416,7 +447,8 @@ async def main_async(ids: list[str] | None, runs: int, pause: float, rpm: float 
                 break
             except QuotaStop as e:
                 if e.per_minute and attempt <= MAX_RETRIES:
-                    print(f"  per-minute limit on {text['id']} run {run}: waiting "
+                    why = "Gemini overloaded (503)" if e.busy else "per-minute limit"
+                    print(f"  {why} on {text['id']} run {run}: waiting "
                           f"{e.retry_after + 5:.0f}s, then redoing it (try {attempt + 1})", flush=True)
                     await asyncio.sleep(e.retry_after + 5)
                     continue

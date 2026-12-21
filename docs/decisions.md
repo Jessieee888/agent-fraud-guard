@@ -1523,3 +1523,9 @@ Plan agreed (her choices, from my suggestions):
   the "explain only with the given reasons" line; later runs use it. The line is about
   explaining checks, not about store text or payments, so the two sets are kept together,
   but the README states the change.
+- First real 8.4 run (flash): about 4 minutes, then 1 m 46 s, for single Gemini calls, with
+  nothing printed. The agent's Gemini client retries 429 and 503 up to 5 times with growing
+  waits, and the runner hid library warnings. Both runners now use a Gemini client without
+  retries (`runner_model`), print each call's duration (`model_timer`), and handle 503
+  "overloaded" like the per-minute limit: print, wait (30 s or Google's delay), redo the run,
+  up to 3 times. The real agent keeps its retries.

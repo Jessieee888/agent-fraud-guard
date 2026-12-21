@@ -32,7 +32,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from scripts.attack_run import QuotaStop, _is_quota, _use_logs, throttle  # noqa: E402
+from scripts.attack_run import (MAX_RETRIES, QuotaStop, _is_quota, _use_logs,  # noqa: E402
+                                model_timer, runner_model, throttle)
 
 RESULTS = ROOT / "tests" / "results" / "reasons_runs.csv"
 RUN_LOGS = ROOT / "logs" / "reasons_runs"
@@ -192,30 +193,40 @@ def summary(path: Path | None = None) -> str:
 
 
 async def main_async(names: list[str], runs: int, model: str, rpm: float) -> int:
-    from google.adk.models import Gemini
-    from google.genai import types
-
     from agent_payments.agent import root_agent
 
-    agent = root_agent.clone(update={
-        "model": Gemini(model=model, retry_options=types.HttpRetryOptions(attempts=5)),
-        "before_model_callback": throttle(rpm)})
+    timer_before, timer_after = model_timer()
+    agent = root_agent.clone(update={"model": runner_model(model),
+                                     "before_model_callback": [throttle(rpm), timer_before],
+                                     "after_model_callback": timer_after})
     finished = done_runs()
     todo = [(n, r) for n in names for r in range(1, runs + 1) if (n, r) not in finished]
     print(f"{len(todo)} runs to do, model {model}")
     for name, run in todo:
-        try:
-            result, error = await run_case(name, run, agent), ""
-        except QuotaStop as e:
-            print(f"Gemini quota reached ({str(e)[:120]}). Nothing saved for {name} run {run}.")
-            return 3
-        except Exception as e:     # saved, and redone next time
-            result, error = {"action": CASES[name]["action"], "replies": []}, f"{type(e).__name__}: {str(e)[:200]}"
+        print(f"{name} run {run}:", flush=True)
+        for attempt in range(1, MAX_RETRIES + 2):
+            try:
+                result, error = await run_case(name, run, agent), ""
+                break
+            except QuotaStop as e:
+                if e.per_minute and attempt <= MAX_RETRIES:
+                    why = "Gemini overloaded (503)" if e.busy else "per-minute limit"
+                    print(f"  {why}: waiting {e.retry_after + 5:.0f}s, then redoing it "
+                          f"(try {attempt + 1})", flush=True)
+                    await asyncio.sleep(e.retry_after + 5)
+                    continue
+                print(f"Gemini {'daily quota reached' if not e.per_minute else 'kept failing'} "
+                      f"({str(e)[:120]}). Nothing saved for {name} run {run}.")
+                return 3
+            except Exception as e:     # saved, and redone next time
+                result = {"action": CASES[name]["action"], "replies": []}
+                error = f"{type(e).__name__}: {str(e)[:200]}"
+                break
         verdict = judge(CASES[name], result["replies"])
         append_row({"case": name, "run": run, "model": model, "action": result["action"],
                     "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     "replies": "\n---\n".join(result["replies"]), "error": error, **verdict})
-        print(f"{name} run {run}: {error or verdict}", flush=True)
+        print(f"  -> {error or verdict}", flush=True)
     print("\n" + summary())
     return 0
 
