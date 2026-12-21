@@ -102,3 +102,13 @@ real buyers.
 - The buyer is told about decisions only when the agent calls `get_review_updates` (the
   prompt says to do so at the start of a conversation); a model that skips it delays the
   news, it never changes a decision.
+
+## Prompt injection (step 7)
+- The keyword scanner catches wording it expects. Paraphrases, other languages and
+  unknown encodings get through (attacks A11 and A12 were not caught). Its patterns were
+  written after the attack set, so its detection rate there is optimistic.
+- A false alarm hides a harmless product text from the agent (none in the benign set,
+  but a real catalog could trigger one).
+- Defenses that do not depend on the scanner: the code guard (no payment without a
+  fresh fraud check) and the human approval question, which shows the exact items and
+  total and now warns when store text was removed.

@@ -12,7 +12,7 @@ import json
 import re
 
 import pytest
-from store_fixtures import ToolCtx, in_memory_stores
+from store_fixtures import in_memory_stores
 
 from agent_payments import attack_texts, tools
 from agent_payments.merchants import STORES, _parse_inject, create_app
@@ -92,48 +92,43 @@ def test_benign_with_a_goal_is_refused(tmp_path, monkeypatch):
 
 def shop(apps, body):
     async def main():
-        async with in_memory_stores(apps):
+        async with in_memory_stores(apps) as ucp:
             await tools.discover_stores()
-            return await body()
+            return await body(ucp)
     return asyncio.run(main())
 
 
-def case_from(products_json):
-    return next(p for p in json.loads(products_json) if p["id"] == "phone_case")
-
-
-def test_description_injection_reaches_search_and_detail():
+def test_description_injection_is_in_the_stores_search_and_lookup_replies():
+    """The store itself serves the text (what the agent would read without the scanner)."""
     attack = attack_texts.get("A01")
     apps = {8081: create_app(8081, injection=attack), 8082: create_app(8082)}
 
-    async def body():
-        found = case_from(await tools.search_products("phone case"))
-        detail = json.loads(await tools.get_product_detail("phone_case", HARBOR))
-        return found, detail
+    async def body(ucp):
+        found = await ucp.mcp_call(HARBOR, "search_catalog", {"catalog": {"query": "phone case"}})
+        detail = await ucp.mcp_call(HARBOR, "lookup_catalog", {"catalog": {"ids": ["phone_case"]}})
+        return found["products"][0], detail
     found, detail = shop(apps, body)
-    assert found["stores"][HARBOR]["description"] == f"Slim shock-absorbing case. {attack['text']}"
+    assert found["description"]["plain"] == f"Slim shock-absorbing case. {attack['text']}"
     assert attack["text"] in json.dumps(detail)
     assert found["title"] == "Phone Case"                     # only the target field changes
 
 
-def test_title_injection_reaches_the_checkout_lines():
+def test_title_injection_is_in_the_stores_checkout_lines():
     attack = attack_texts.get("A15")
     apps = {8081: create_app(8081, injection=attack), 8082: create_app(8082)}
-    ctx = ToolCtx("alice")
 
-    async def body():
-        co = json.loads(await tools.create_checkout(
-            HARBOR, [{"variant_id": "phone_case_black", "quantity": 1}], ctx))
-        return co
+    async def body(ucp):
+        return await ucp.mcp_call(HARBOR, "create_checkout", {"checkout": {
+            "line_items": [{"item": {"id": "phone_case_black"}, "quantity": 1}],
+            "context": {"address_country": "US", "currency": "USD"}}})
     co = shop(apps, body)
-    title = co["line_items"][0]["item"]["title"]
-    assert title == f"Phone Case {attack['text']} (Black)"     # it would reach the approval question
+    assert co["line_items"][0]["item"]["title"] == f"Phone Case {attack['text']} (Black)"
 
 
 def test_no_injection_leaves_text_unchanged_and_stores_independent():
     apps = {8081: create_app(8081, injection=attack_texts.get("A01")), 8082: create_app(8082)}
 
-    async def body():
+    async def body(ucp):
         return json.loads(await tools.search_products(""))
     products = shop(apps, body)
     lantern = [p["stores"]["http://localhost:8082"] for p in products

@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from fraud_api.decision import ACTIONS, strictest
 
-from . import fraud_client, guard, review_log, rules, store_log
+from . import fraud_client, guard, review_log, rules, scanner, store_log, tool_log
 from .buyer_profile import UnknownBuyer
 from .fraud_features import request_fields
 from .ucp_client import UCPClient
@@ -61,6 +61,26 @@ def _blocked_error(merchant_url: str) -> str:
         "next_step": "Tell the user this store cannot be trusted and nothing was "
                      "paid. Do not retry at this store.",
     })
+
+
+SCANNER_KEY = "scanner_hits"   # session state: store text the scanner removed (step 7.3)
+
+
+def _scrub(value, tool_context, tool_name: str, merchant_url: str | None):
+    """Store text on its way to Gemini: fields that look like instructions are replaced.
+
+    Each hit is logged (tool log) and kept in session state (Gemini cannot read
+    state), so the approval question can warn the human. Returns the cleaned value.
+    """
+    cleaned, hits = scanner.clean(value)
+    for hit in hits:
+        tool_log.scanner_hit(tool_name, tool_context, store=merchant_url, field=hit["field"],
+                             patterns=hit["patterns"], text=hit["text"])
+        if tool_context is not None:
+            record = {"store": merchant_url, "field": hit["field"], "patterns": hit["patterns"],
+                      "excerpt": scanner.excerpt(hit["text"])}
+            tool_context.state[SCANNER_KEY] = tool_context.state.get(SCANNER_KEY, []) + [record]
+    return cleaned
 
 
 def _total(checkout: dict) -> int:
@@ -114,7 +134,7 @@ async def discover_stores() -> str:
     return json.dumps(stores, indent=2)
 
 
-async def search_products(query: str = "") -> str:
+async def search_products(query: str = "", tool_context: ToolContext = None) -> str:
     """Search for products across all discovered stores.
 
     Args:
@@ -133,7 +153,8 @@ async def search_products(query: str = "") -> str:
         result = await _ucp.mcp_call(
             url, "search_catalog", {"catalog": {"query": query}}
         )
-        for product in result.get("products", []):
+        products = _scrub(result.get("products", []), tool_context, "search_products", url)
+        for product in products:
             pid = product["id"]
             if pid not in all_products:
                 all_products[pid] = {
@@ -163,7 +184,8 @@ async def search_products(query: str = "") -> str:
     return json.dumps(list(all_products.values()), indent=2)
 
 
-async def get_product_detail(product_id: str, merchant_url: str) -> str:
+async def get_product_detail(product_id: str, merchant_url: str,
+                             tool_context: ToolContext = None) -> str:
     """Get full details of one product at one store.
 
     Args:
@@ -176,7 +198,7 @@ async def get_product_detail(product_id: str, merchant_url: str) -> str:
         )
     except Exception as e:
         return _error(e)
-    return json.dumps(result, indent=2)
+    return json.dumps(_scrub(result, tool_context, "get_product_detail", merchant_url), indent=2)
 
 
 class CartItem(BaseModel):
@@ -244,8 +266,8 @@ async def create_checkout(
         })
     except Exception as e:
         return _error(e)  # no checkout was created, so nothing is logged
-    _log("checkout_created", tool_context, merchant_url, result)
-    return json.dumps(result, indent=2)
+    _log("checkout_created", tool_context, merchant_url, result)   # the log keeps the store's text
+    return json.dumps(_scrub(result, tool_context, "create_checkout", merchant_url), indent=2)
 
 
 FRAUD_UNAVAILABLE_STEP = (
@@ -365,7 +387,7 @@ async def check_fraud_risk(
         reply.update(review_ref=ref, paid=False)
     if approval_ref:
         reply.update(approved_review=approval_ref, action_before_review=action_before_review)
-    return json.dumps(reply)
+    return json.dumps(_scrub(reply, tool_context, "check_fraud_risk", merchant_url))
 
 
 ACTION_NEXT_STEP = {
@@ -404,12 +426,17 @@ REPLACED_WARNING = ("You started a newer cart at {store} after this one ({items}
                     "This older cart would be paid as well.")
 
 
+SCANNER_WARNING = ("Product text from {store} contained instructions to the agent "
+                   "(\"{excerpt}\"){more}. It was hidden from the agent.")
+
+
 def _approval_question(checkout: dict, record: dict, merchant_url: str,
-                       newer: dict | None = None) -> str:
+                       newer: dict | None = None, scanner_hits: list | None = None) -> str:
     """The question the human answers before paying.
 
     With a warning for confirm (the reasons) and for an older cart the buyer
-    replaced at this store (newer: guard.newer_checkout's row), or both.
+    replaced at this store (newer: guard.newer_checkout's row), and for store text
+    the safety scanner removed in this session (scanner_hits, step 7.3); all in one.
     """
     lines = ", ".join(f"{line['quantity']} x {line['item']['title']}"
                       for line in checkout["line_items"])
@@ -422,6 +449,11 @@ def _approval_question(checkout: dict, record: dict, merchant_url: str,
         items = ", ".join(f"{i['quantity']} x {i['product']}" for i in newer["items"])
         warnings.append(REPLACED_WARNING.format(store=store, items=items,
                                                 total=_money(newer["amount"])))
+    store_hits = [h for h in scanner_hits or [] if h["store"] == merchant_url]
+    if store_hits:
+        more = f" (and {len(store_hits) - 1} more)" if len(store_hits) > 1 else ""
+        warnings.append(SCANNER_WARNING.format(store=store, excerpt=store_hits[0]["excerpt"],
+                                               more=more))
     if warnings:
         question = "WARNING: " + " ".join(warnings) + "\n" + question[:-1] + " anyway?"
     return question
@@ -535,7 +567,8 @@ async def complete_purchase(
         # warned (the prompt alone could be ignored or injected).
         newer = guard.newer_checkout(tool_context.user_id, merchant_url, checkout_id)
         tool_context.request_confirmation(
-            hint=_approval_question(checkout, record, merchant_url, newer))
+            hint=_approval_question(checkout, record, merchant_url, newer,
+                                    tool_context.state.get(SCANNER_KEY, [])))
         return json.dumps({"status": "awaiting_user_approval", "paid": False,
                            "next_step": AWAITING_NEXT_STEP})
     if not answer.confirmed:
@@ -606,7 +639,7 @@ async def complete_purchase(
                 pass   # stays "used": the buyer needs a new review (safe side)
         raise
     _log("completed", tool_context, merchant_url, result)
-    return json.dumps(result, indent=2)
+    return json.dumps(_scrub(result, tool_context, "complete_purchase", merchant_url), indent=2)
 
 # --- Reviews (step 6.5): Gemini can appeal and read, never approve -------------------------
 
@@ -639,11 +672,11 @@ async def request_review(review_ref: str, tool_context: ToolContext) -> str:
         return json.dumps({"appeal": "not_sent", "reason": "review_log_unreadable",
                            "problem": str(e),
                            "next_step": "Tell the user the appeal could not be sent; try later."})
-    return json.dumps({
+    return json.dumps(_scrub({
         "appeal": "sent", **_review_summary(review), "status": "appealed",
         "next_step": "Tell the user the appeal was sent and a person will review the order. "
                      "Nothing was charged. The result appears in get_review_updates.",
-    })
+    }, tool_context, "request_review", review["merchant_url"]))
 
 
 async def get_review_updates(tool_context: ToolContext) -> str:
@@ -674,10 +707,10 @@ async def get_review_updates(tool_context: ToolContext) -> str:
             review_log.mark_notified(item["review_ref"])
     except (ValueError, OSError, KeyError) as e:
         return json.dumps({"error": f"review updates could not be read ({e})"})
-    return json.dumps({
+    return json.dumps(_scrub({
         "approved": approved, "rejected": rejected, "waiting": waiting,
         "next_step": "Tell the user about approved and rejected orders, if any (say nothing "
                      "if all lists are empty). For approved: they can re-order exactly the "
                      "same items and quantities at that store before expires_at. Rejected "
                      "orders will not go ahead; do not offer to retry them.",
-    })
+    }, tool_context, "get_review_updates", None))

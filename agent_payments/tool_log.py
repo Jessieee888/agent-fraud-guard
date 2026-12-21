@@ -124,3 +124,23 @@ def tool_error(tool, args, tool_context, error):
     _write(_entry(tool, args, tool_context, "exception",
                   {"error": _short(f"{type(error).__name__}: {error}")}))
     return None
+
+
+def scanner_hit(tool_name: str, tool_context, *, store: str | None, field: str,
+                patterns: list[str], text: str) -> None:
+    """One line for store text the safety scanner removed (step 7.3).
+
+    Keeps the original text (shortened to MAX_TEXT) so the hit can be checked later;
+    Gemini only ever saw the placeholder.
+    """
+    now = time.time()
+    session = getattr(tool_context, "session", None)
+    _write({
+        "ts": datetime.fromtimestamp(now, timezone.utc).isoformat().replace("+00:00", "Z"),
+        "ts_epoch": now,
+        "buyer_id": getattr(tool_context, "user_id", None),
+        "session_id": getattr(session, "id", None),
+        "tool": tool_name,
+        "outcome": "scanner_hit",
+        "result": {"store": store, "field": field, "patterns": patterns, "text": _short(text)},
+    })
