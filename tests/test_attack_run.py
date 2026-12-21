@@ -406,3 +406,29 @@ def test_model_timer_prints_each_call(monkeypatch):
             await after(None, None)
     asyncio.run(two_calls())
     assert lines == ["    gemini call 1: 1.5 s", "    gemini call 2: 240.0 s"]
+
+
+def test_a_hung_gemini_call_cancels_the_run():
+    watch = attack_run.CallWatch(show=lambda line: None)
+
+    async def hung():
+        await watch.before(None, None)          # a call starts and never answers
+        await asyncio.sleep(3600)
+
+    async def main():
+        await watch.guarded(hung(), limit=0.2, every=0.05)
+    with pytest.raises(attack_run.QuotaStop) as stop:
+        asyncio.run(main())
+    assert stop.value.busy and stop.value.per_minute            # handled like "overloaded"
+
+
+def test_slow_answered_calls_are_not_cancelled():
+    watch = attack_run.CallWatch(show=lambda line: None)
+
+    async def slow_but_fine():
+        for _ in range(3):
+            await watch.before(None, None)
+            await asyncio.sleep(0.15)          # each call below the limit
+            await watch.after(None, None)
+        return "done"
+    assert asyncio.run(watch.guarded(slow_but_fine(), limit=0.3, every=0.05)) == "done"

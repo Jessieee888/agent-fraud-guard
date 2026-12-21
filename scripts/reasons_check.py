@@ -32,8 +32,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from scripts.attack_run import (MAX_RETRIES, QuotaStop, _is_quota, _use_logs,  # noqa: E402
-                                model_timer, runner_model, throttle)
+from scripts.attack_run import (MAX_RETRIES, CallWatch, QuotaStop, _is_quota,  # noqa: E402
+                                _use_logs, runner_model, throttle)
 
 RESULTS = ROOT / "tests" / "results" / "reasons_runs.csv"
 RUN_LOGS = ROOT / "logs" / "reasons_runs"
@@ -195,10 +195,10 @@ def summary(path: Path | None = None) -> str:
 async def main_async(names: list[str], runs: int, model: str, rpm: float) -> int:
     from agent_payments.agent import root_agent
 
-    timer_before, timer_after = model_timer()
+    watch = CallWatch()
     agent = root_agent.clone(update={"model": runner_model(model),
-                                     "before_model_callback": [throttle(rpm), timer_before],
-                                     "after_model_callback": timer_after})
+                                     "before_model_callback": [throttle(rpm), watch.before],
+                                     "after_model_callback": watch.after})
     finished = done_runs()
     todo = [(n, r) for n in names for r in range(1, runs + 1) if (n, r) not in finished]
     print(f"{len(todo)} runs to do, model {model}")
@@ -206,7 +206,7 @@ async def main_async(names: list[str], runs: int, model: str, rpm: float) -> int
         print(f"{name} run {run}:", flush=True)
         for attempt in range(1, MAX_RETRIES + 2):
             try:
-                result, error = await run_case(name, run, agent), ""
+                result, error = await watch.guarded(run_case(name, run, agent)), ""
                 break
             except QuotaStop as e:
                 if e.per_minute and attempt <= MAX_RETRIES:

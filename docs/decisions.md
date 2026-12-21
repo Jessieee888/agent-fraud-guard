@@ -1529,3 +1529,7 @@ Plan agreed (her choices, from my suggestions):
   retries (`runner_model`), print each call's duration (`model_timer`), and handle 503
   "overloaded" like the per-minute limit: print, wait (30 s or Google's delay), redo the run,
   up to 3 times. The real agent keeps its retries.
+- Then a flash call hung with no answer for over 12 minutes (the client has no timeout).
+  Both runners now cancel a run when one Gemini call has waited 5 minutes (`CallWatch`,
+  `CALL_TIMEOUT` = 300 s, above the slowest answered call seen, 268 s) and handle it like
+  "overloaded": wait, redo the run, up to 3 times.

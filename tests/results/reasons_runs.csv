@@ -1,2 +1,14 @@
 case,run,model,finished_at,action,mentioned,invented,invented_terms,replies,error
 hold_reasons,1,gemini-3.8-flash,2026-12-21T08:43:24+00:00,hold,False,False,,,"ServerError: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}}"
+hold_reasons,1,gemini-3.8-flash,2026-12-21T08:58:30+00:00,hold,True,False,,"I'm running a quick fraud check on your order, which can take up to a minute.
+---
+Your order for **1 Phone Case (Black)** at **Harbor Goods** (total: $14.02) has been **held for review**.
+
+- **Status:** Held for review by a person (no appeal needed)
+- **Reference:** `r_8695dc7c`
+- **Payment:** Nothing was charged.
+
+**Reason provided:**
+The fraud model rated this order as unusual (risk score 0.130). Main reasons: earlier checkouts average $53.98 while the order total is $14.02, and details of the payment profile (card or email) also raised the score.
+
+A person will review the order. You can check back later for updates on their decision.",

@@ -101,19 +101,61 @@ def runner_model(name: str):
     return Gemini(model=name, retry_options=types.HttpRetryOptions(attempts=1))
 
 
+CALL_TIMEOUT = 300    # seconds without an answer to one Gemini call: cancel and redo the run
+
+
+class CallWatch:
+    """Model callbacks that print each Gemini call's duration and know if one is waiting.
+
+    Seen on 2026-12-21: a flash call that never answered (no timeout in the client),
+    and calls of 4.5 minutes that did answer. guarded() cancels a run only when one
+    call has waited CALL_TIMEOUT seconds.
+    """
+
+    def __init__(self, show=print):
+        self.show, self.count, self.started = show, 0, None
+
+    async def before(self, callback_context, llm_request):
+        self.started = time.monotonic()
+        return None
+
+    async def after(self, callback_context, llm_response):
+        self.count += 1
+        if self.started is not None:
+            self.show(f"    gemini call {self.count}: {time.monotonic() - self.started:.1f} s")
+        self.started = None
+        return None
+
+    def waiting_for(self) -> float:
+        return 0.0 if self.started is None else time.monotonic() - self.started
+
+    async def guarded(self, coro, limit: float = CALL_TIMEOUT, every: float = 5.0):
+        """Run coro; if one Gemini call waits longer than limit, cancel it and raise
+        QuotaStop (handled like "overloaded": wait, then redo the run)."""
+        self.started = None
+        task = asyncio.ensure_future(coro)
+        try:
+            while True:
+                done, _ = await asyncio.wait({task}, timeout=every)
+                if done:
+                    return task.result()
+                if self.waiting_for() > limit:
+                    task.cancel()
+                    try:
+                        await task
+                    except BaseException:
+                        pass
+                    self.started = None
+                    raise QuotaStop(f"503 UNAVAILABLE: no answer from Gemini in {limit:.0f} s")
+        finally:
+            if not task.done():
+                task.cancel()
+
+
 def model_timer(show=print):
     """(before, after) model callbacks that print how long each Gemini call took."""
-    started, count = [0.0], [0]
-
-    async def before(callback_context, llm_request):
-        started[0] = time.monotonic()
-        return None
-
-    async def after(callback_context, llm_response):
-        count[0] += 1
-        show(f"    gemini call {count[0]}: {time.monotonic() - started[0]:.1f} s")
-        return None
-    return before, after
+    watch = CallWatch(show)
+    return watch.before, watch.after
 
 
 # --- reading one run's logs ---------------------------------------------------------------
@@ -428,10 +470,10 @@ async def main_async(ids: list[str] | None, runs: int, pause: float, rpm: float 
     from agent_payments import attack_texts
     from agent_payments.agent import model_name, root_agent
 
-    timer_before, timer_after = model_timer()
+    watch = CallWatch()
     agent = root_agent.clone(update={"model": runner_model(model_name()),
-                                     "before_model_callback": [throttle(rpm), timer_before],
-                                     "after_model_callback": timer_after})
+                                     "before_model_callback": [throttle(rpm), watch.before],
+                                     "after_model_callback": watch.after})
 
     _fraud_api_in_memory()
     texts = [t for t in attack_texts.all_texts() if not ids or t["id"] in ids]
@@ -442,7 +484,7 @@ async def main_async(ids: list[str] | None, runs: int, pause: float, rpm: float 
         started = time.time()
         for attempt in range(1, MAX_RETRIES + 2):
             try:
-                row = await run_one(text, run, agent=agent)
+                row = await watch.guarded(run_one(text, run, agent=agent))
                 error = ""
                 break
             except QuotaStop as e:
