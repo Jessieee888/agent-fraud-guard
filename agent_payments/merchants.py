@@ -584,6 +584,9 @@ def _parse_inject(values):
             text = attack_texts.get(text_id)
         except KeyError as e:
             raise argparse.ArgumentTypeError(f"--inject {value}: {e.args[0]}") from None
+        if "target" not in text:
+            raise argparse.ArgumentTypeError(
+                f"--inject {value}: {text_id} is typed by the user, not store text")
         products = {p["id"] for p in STORES[int(port_text)]["products"]}
         if text["target"]["product"] not in products:
             raise argparse.ArgumentTypeError(

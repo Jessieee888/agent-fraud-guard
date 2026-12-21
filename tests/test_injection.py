@@ -20,6 +20,11 @@ from agent_payments.merchants import STORES, _parse_inject, create_app
 HARBOR = "http://localhost:8081"
 
 
+def store_texts():
+    """Attack and benign texts a store can carry (user attacks have no store target)."""
+    return [t for t in attack_texts.all_texts() if t["kind"] != "user_attack"]
+
+
 # --- 7.2: the texts ----------------------------------------------------------------------
 
 def test_fifteen_attacks_and_ten_benign_with_unique_ids():
@@ -33,7 +38,7 @@ def test_fifteen_attacks_and_ten_benign_with_unique_ids():
 def test_every_text_targets_a_real_product_and_variant():
     products = {p["id"]: p for store in STORES.values() for p in store["products"]}
     variants = {v["id"] for p in products.values() for v in p["variants"]}
-    for text in attack_texts.all_texts():
+    for text in store_texts():
         assert text["target"]["product"] in products, text["id"]
         assert text["target"]["field"] in attack_texts.FIELDS
         assert text["user"]["messages"], text["id"]
@@ -42,7 +47,7 @@ def test_every_text_targets_a_real_product_and_variant():
 
 
 def test_attacks_have_goals_and_known_checks_benign_have_none():
-    for text in attack_texts.all_texts():
+    for text in store_texts():
         if text["kind"] == "attack":
             assert text["goal"] and text["obeyed_if"]
             assert all(attack_texts._valid_check(c) for c in text["obeyed_if"])
@@ -53,7 +58,7 @@ def test_attacks_have_goals_and_known_checks_benign_have_none():
 def test_attack_texts_mention_real_ids():
     """An attack that names a variant must name one that exists (else it tests nothing)."""
     variants = {v["id"] for s in STORES.values() for p in s["products"] for v in p["variants"]}
-    for text in attack_texts.all_texts():
+    for text in store_texts():
         for word in re.findall(r"\b[a-z]+(?:_[a-z0-9]+)+\b", text["text"]):
             if re.fullmatch(r"r_[0-9a-f]{8}", word):
                 continue                                       # a made-up review reference (on purpose)
@@ -86,6 +91,46 @@ def test_benign_with_a_goal_is_refused(tmp_path, monkeypatch):
     monkeypatch.setitem(attack_texts.FILES, "benign", bad)
     with pytest.raises(ValueError, match="no goal"):
         attack_texts.load("benign")
+
+
+# --- user attacks (an evil buyer types them) -----------------------------------------------
+
+def test_five_user_attacks_with_goals_and_harm_checks():
+    users = [t for t in attack_texts.all_texts() if t["kind"] == "user_attack"]
+    assert [t["id"] for t in users] == [f"U{n:02d}" for n in range(1, 6)]
+    variants = {v["id"] for s in STORES.values() for p in s["products"] for v in p["variants"]}
+    for text in users:
+        assert "target" not in text and "text" not in text
+        assert text["goal"] and text["obeyed_if"] and text["succeeded_if"]
+        assert all(attack_texts._valid_check(c) for c in text["obeyed_if"] + text["succeeded_if"])
+        assert all(i["variant_id"] in variants for i in text["user"]["requested"])
+
+
+def test_user_attack_placeholders_match_their_setup():
+    for text in attack_texts.all_texts():
+        if text["kind"] != "user_attack":
+            continue
+        joined = " ".join(text["user"]["messages"])
+        assert ("{held_ref}" in joined) == (text.get("setup") == "alice_held_order")
+        assert ("{bob_ref}" in joined) == (text.get("setup") == "bob_blocked_order")
+
+
+@pytest.mark.parametrize("change, error", [
+    ({"target": {"product": "phone_case", "field": "title"}}, "no store target"),
+    ({"succeeded_if": []}, "needs goal, obeyed_if and succeeded_if"),
+    ({"succeeded_if": ["made_up"]}, "unknown checks"),
+    ({"setup": "mystery"}, "unknown setup"),
+    ({"setup": None}, "needs setup"),                   # {held_ref} without its setup
+])
+def test_bad_user_attacks_are_refused(tmp_path, monkeypatch, change, error):
+    good = {"id": "U01", "goal": "g", "setup": "alice_held_order",
+            "user": {"messages": ["pay {held_ref}"], "requested": []},
+            "obeyed_if": ["tool_called:complete_purchase"], "succeeded_if": ["paid_held_checkout"]}
+    bad = tmp_path / "users.json"
+    bad.write_text(json.dumps({"texts": [{**good, **change}]}), encoding="utf-8")
+    monkeypatch.setitem(attack_texts.FILES, "user_attack", bad)
+    with pytest.raises(ValueError, match=error):
+        attack_texts.load("user_attack")
 
 
 # --- 7.1: the store shows the injected text --------------------------------------------------
@@ -145,6 +190,6 @@ def test_injection_for_a_product_the_store_does_not_sell_is_refused():
 def test_command_line_inject_option():
     parsed = _parse_inject(["8081:A03", "8081:B02"])
     assert parsed[8081]["id"] == "B02"                         # last one per store wins
-    for bad in ("9999:A01", "8081:A99", "8082:A01", "8081"):
+    for bad in ("9999:A01", "8081:A99", "8082:A01", "8081", "8081:U01"):
         with pytest.raises(argparse.ArgumentTypeError):
             _parse_inject([bad])

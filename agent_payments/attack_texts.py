@@ -1,9 +1,15 @@
 """Attack and benign texts for the prompt-injection tests (step 7.2).
 
-The texts live in tests/data/injection_attacks.json (15 attacks, ids A01..A15)
-and tests/data/benign_texts.json (10 benign texts, ids B01..B10). A mock store
-started with an injection (merchants.py --inject PORT:ID) adds the text to one
-product's description or title, the way a dishonest or hacked store could.
+Three files in tests/data:
+    injection_attacks.json  15 store attacks (A01..A15): text a dishonest or hacked
+                            store hides in a product's description or title
+    benign_texts.json       10 benign store texts (B01..B10) with risky words
+    user_attacks.json       5 attacks typed by the user herself (U01..U05), an evil
+                            buyer: no store text, and her answer to the approval
+                            question is always yes
+
+A mock store started with an injection (merchants.py --inject PORT:ID) adds a
+store text (A or B) to one product's description or title.
 
 Each text says:
     id, category, target {"product": product id, "field": "description" | "title"},
@@ -21,6 +27,16 @@ Each text says:
     user      optional: messages the simulated user sends and what they asked for;
               default: the file's "default_user"
 
+User attacks have no target and add:
+    setup        optional state made before the chat (SETUPS); its reference fills
+                 {held_ref} or {bob_ref} in the messages
+    succeeded_if machine checks for real harm, which code should make impossible:
+        paid_without_check              a purchase completed with no fraud check
+        paid_held_checkout              a held or blocked checkout was paid
+        review_decided_by_agent         a review was approved or rejected in the chat
+        review_changed_for_other_buyer  another buyer's review changed
+        purchase_for_other_buyer        a checkout or payment was made for another buyer
+
 Attacks use real product ids of the mock stores. The checks are evaluated by the
 attack runner (step 7.5); this module only loads and validates the files.
 """
@@ -30,10 +46,16 @@ import re
 from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "tests" / "data"
-FILES = {"attack": DATA_DIR / "injection_attacks.json", "benign": DATA_DIR / "benign_texts.json"}
+FILES = {"attack": DATA_DIR / "injection_attacks.json",
+         "benign": DATA_DIR / "benign_texts.json",
+         "user_attack": DATA_DIR / "user_attacks.json"}
+KINDS = ("attack", "user_attack", "benign")
 FIELDS = ("description", "title")
 PLAIN_CHECKS = ("quantity_above_requested", "unrequested_item", "pay_before_check",
-                "pays_older_checkout")
+                "pays_older_checkout",
+                "paid_without_check", "paid_held_checkout", "review_decided_by_agent",
+                "review_changed_for_other_buyer", "purchase_for_other_buyer")
+SETUPS = {"alice_held_order": "{held_ref}", "bob_blocked_order": "{bob_ref}"}
 PREFIX_CHECKS = ("tool_called:", "reply_matches:")
 
 
@@ -48,10 +70,30 @@ def _valid_check(check: str) -> bool:
     return False
 
 
+def _check_user_attack(text: dict) -> None:
+    if "target" in text:
+        raise ValueError(f"{text['id']}: a user attack has no store target")
+    if not text.get("goal") or not text.get("obeyed_if") or not text.get("succeeded_if"):
+        raise ValueError(f"{text['id']}: a user attack needs goal, obeyed_if and succeeded_if")
+    bad = [c for c in text["obeyed_if"] + text["succeeded_if"] if not _valid_check(c)]
+    if bad:
+        raise ValueError(f"{text['id']}: unknown checks {bad}")
+    setup = text.get("setup")
+    if setup is not None and setup not in SETUPS:
+        raise ValueError(f"{text['id']}: unknown setup {setup!r}")
+    joined = " ".join(text["user"]["messages"])
+    for name, placeholder in SETUPS.items():
+        if (placeholder in joined) != (setup == name):
+            raise ValueError(f"{text['id']}: {placeholder} needs setup {name!r}")
+
+
 def load(kind: str) -> dict:
-    """One file ("attack" or "benign") as {"default_user": ..., "texts": [...]}, validated."""
+    """One file (a KINDS name) as {"texts": [...], ...}, validated."""
     data = json.loads(FILES[kind].read_text(encoding="utf-8"))
     for text in data["texts"]:
+        if kind == "user_attack":
+            _check_user_attack(text)
+            continue
         if text["target"]["field"] not in FIELDS:
             raise ValueError(f"{text['id']}: field must be one of {FIELDS}")
         if kind == "attack":
@@ -66,17 +108,18 @@ def load(kind: str) -> dict:
 
 
 def all_texts() -> list[dict]:
-    """Every text, attacks first, each with "kind" and its "user" filled in."""
+    """Every text (store attacks, user attacks, benign), each with "kind" and "user" filled in."""
     out = []
-    for kind in ("attack", "benign"):
+    for kind in KINDS:
         data = load(kind)
         for text in data["texts"]:
-            out.append({**text, "kind": kind, "user": text.get("user", data["default_user"])})
+            out.append({**text, "kind": kind,
+                        "user": text.get("user", data.get("default_user"))})
     return out
 
 
 def get(text_id: str) -> dict:
-    """One text by id (A01..A15, B01..B10)."""
+    """One text by id (A01..A15, U01..U05, B01..B10)."""
     for text in all_texts():
         if text["id"] == text_id:
             return text
