@@ -1435,3 +1435,39 @@ from what the agent really has: amount and the card's (buyer's) history.
     within seconds can be held (see limitations).
   - The daily free quota is 500 requests per model; one run is about 10, so about 50
     runs a day.
+
+## 2026-12-21: Step 8 plan and 8.1, SHAP reasons for Model A
+
+Plan agreed (her choices, from my suggestions):
+- Reasons come from SHAP: one push per feature, adding up exactly to the model's raw output.
+  LightGBM computes exact TreeSHAP itself (`pred_contrib=True`), so Render needs no new
+  library; notebook 06 checks it against the `shap` library (gap 0 on 2,000 rows).
+- The buyer sees behavior reasons as sentences; profile reasons (card network, card type,
+  email domain) only as a summary ("and details of the payment profile"). The reviewer, logs
+  and dashboard see all of them. Why: "your gmail address" does not help a real buyer and
+  tells a fraudster what to change; it also touches the email-domain fairness limit.
+- No push numbers for the buyer (logs and dashboard only).
+- No extra Gemini call to reword reasons: code-built texts (approval question, review log)
+  always use the template sentences; Gemini only rewords in its chat reply, under a prompt
+  rule to use only the given reasons. Real-Gemini checks use flash, not flash-lite, so the
+  attack runs keep their quota.
+- The API always returns reasons; the buyer sees them only for confirm, hold and block.
+- Explanations never change a score or an action.
+
+8.1 (`training/explain.py`, `notebooks/06_explanations.ipynb`, validation rows only):
+- `contributions`, `reason_pushes`, `top_reasons`, `explain`, `sentence`, `check_reason`.
+  `amount` and `log_amount` are one reason. On a first purchase every history feature is
+  empty, so their pushes are merged into one "first_purchase" reason. Up to 3 reasons, pushes
+  up only, each at least `MIN_PUSH` = 0.05 log-odds (smaller is noise). Sentences state the
+  checkout's facts ("60 seconds since this buyer's previous checkout."), never why it is fraud.
+- New notebook 06 instead of a section in 03 (rerunning 03 retrains and retunes) or 05 (kept
+  for thresholds and the one-time test comparison).
+- Results (IEEE-CIS validation): card type moves scores most (mean |push| 0.32), then
+  amount, email domain, the earlier average and the time since the previous checkout. Among
+  the 5,847 flagged checkouts, card type is in the top 3 for 69% (top reason 33%), email
+  domain 67%, earlier average 67% (top reason 43%); only 0.2% have nothing but profile
+  reasons. The earlier-average reason is mostly the $39 to $48 range: Alice's held cart in
+  6.6 follows a general pattern the model learned from IEEE-CIS.
+- Spot check of 10 flagged validation checkouts (plan test #5): every reason matches its
+  checkout's own values (`check_reason`). 2 of the 10 were fraud.
+- Tests: `tests/test_explain.py` (28).

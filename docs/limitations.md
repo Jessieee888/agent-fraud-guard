@@ -120,3 +120,13 @@ real buyers.
   miss a quantity or item the user typed differently, and warn about a normal request
   phrased in an unexpected way ("the usual"), which the human then has to judge.
 
+
+## Explanations (step 8)
+- SHAP reasons explain what the model leaned on, learned from IEEE-CIS, not why an order is
+  fraud and not what would change the outcome (features interact).
+- The model leans on patterns a shop would not write as rules: an earlier average of about
+  $40 to $50 is the top reason for 43% of flagged validation checkouts, and credit cards and
+  common email domains push scores up. Buyers see the behavior reasons; profile reasons only
+  as a summary, so a buyer may not see the biggest push.
+- Reasons look the same for fraud and real buyers among flagged checkouts: they say why the
+  model flagged, not whether it was right.
