@@ -140,3 +140,15 @@ real buyers.
   can be unusual and fraud can look normal (heavy overlap on IEEE-CIS validation).
 - A checkout far beyond anything seen in train (for example a much larger amount) scores
   no higher than train's most extreme rows: its cuts only fall between train's min and max.
+- B was judged against IEEE-CIS chargeback labels, which can miss fraud that was never
+  disputed and mark some disputed real purchases as fraud. That favors Model A, which was
+  trained on those same labels, while fraud B finds that the labels missed counts as a
+  false alarm. The result means "B does not reduce chargeback fraud on top of A", not
+  "B finds nothing".
+- Labels were also used to choose B's settings and lines (validation only), so the chosen B
+  is not entirely label-free. A shop with no labels could run B but not measure it this way.
+
+## Cost assumptions
+- Step 6 picked the confirm tier as if an extra question catches fraud; step 9 counts a
+  confirmed fraud as missed, because a fraudster just answers yes. The step 9 view is closer
+  to how the agent works; the confirm tier was not re-picked under it.

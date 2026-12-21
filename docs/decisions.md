@@ -1657,3 +1657,15 @@ Rules written in notebook 04 (part 2) before running. Results:
   monitoring, and reviewer context (step 10). README: B as the label-free option for a shop
   with no chargeback history yet, and for new fraud patterns (not measurable on IEEE-CIS).
 - `training/combine.py` (a_actions, combine, cost, best_line) and `tests/test_combine.py` (7).
+
+## 2026-12-22: Model B's job after 9.3: a reviewer watchlist (step 10)
+
+- Her idea: what B finds unusual goes to a reviewer, whose verdict becomes feedback.
+  Agreed form: a watchlist, not a hold. A B flag never stops or delays a buyer (9.3: B's
+  holds were almost all real buyers). A script scores recent paid checkouts offline with the
+  frozen `model_b.joblib` (no API or Render change), puts the most unusual on a short daily
+  list with B's reason, and the reviewer marks each "looks like fraud" / "looks fine" with
+  `review.py`. Metric over time: share of watchlist items reviewers called fraud.
+- Why: reviewer verdicts are a second label source, independent of chargebacks, exactly
+  where B differs from A. In this project the reviewer is the demo user, so the numbers show
+  how the loop works, not whether B is good. Part of step 10 (about 2 h extra).
