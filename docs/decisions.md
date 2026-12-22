@@ -1816,3 +1816,37 @@ Rules written in notebook 04 (part 2) before running. Results:
   unchanged, and the gain would likely not carry over to the agent (no buyer has 100+
   checkouts a week). README: "comparing like with like helped B on IEEE-CIS mostly by
   separating merged card IDs; validation only".
+
+## 2026-12-22: Combined B (global + each card's own past), declared before running
+
+- Her idea: compare a checkout with the card's own earlier checkouts. Her question
+  "what if the card's normal is already fraud?" led to keeping both views: combined B =
+  B's 10 features + 5 own-past features (`training/model_b_own.py`): amount and gap as
+  distances from the card's earlier values (spread floor 0.1 in log units), last-24 h count
+  vs the card's usual daily rate, email domain new for the card, has_own_past. "Usual" =
+  all strictly earlier checkouts of the card; at least 3 needed, otherwise the own-past
+  features are 0 and has_own_past 0. No labels, no later rows.
+- Reference, declared now: own-past features only (5 columns).
+- One Isolation Forest, 100 trees x 256 rows, seeds 0/1/2, trained on train rows; the
+  frozen B's spec for its 10 features. Judged on validation only. Win rule: combined B
+  beats the global B of the same seed by more than 0.0018 PR-AUC on all 3 seeds. Also
+  reported: PR-AUC on rows with own past, the fair extra-flags test, top 1% precision.
+- Test split closed (her decision for these explorations). Frozen B and API unchanged.
+- Known limits stated before results: a card that is fraud from its first checkouts makes
+  fraud its own normal (the global features are there for that); merged card IDs make a
+  fuzzy "usual"; first purchases and young cards get no own-past signal.
+
+## 2026-12-22: Combined B results (validation only): not adopted
+
+- Rule failed: combined B 0.0597 / 0.0621 / 0.0642 vs global 0.0639 / 0.0658 / 0.0656 (seeds
+  0/1/2); own-past features alone 0.038 (random 0.034). Fair extra-flags test about equal
+  to global B; A's next rows far ahead. Top 1% precision 8.1% vs 10.0%.
+- Diagnosis after the run (earlier rows' labels, for this check only, never a feature):
+  92.7% of validation fraud checkouts with an own past were on a card with an earlier fraud
+  checkout (her "normal is already fraud" worry, confirmed), and 53.1% of real-buyer
+  checkouts were too; cards with an own past have a median of 4 email domains (90th pct 9).
+  The approximate card ID merges buyers and IEEE-CIS fraud repeats on the same cards, so the
+  own-past idea cannot work on this data. README: it needs a reliable identity (accounts,
+  real card numbers) and the feedback loop to reset a card whose past is fraud.
+- `training/model_b_own.py`, `tests/test_model_b_own.py` (9), notebook 09. Frozen B, API and
+  test split untouched.
