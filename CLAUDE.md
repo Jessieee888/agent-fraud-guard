@@ -41,7 +41,7 @@ This is a trial project for a prospective employer who builds fraud-detection AI
 ```
 User -> Agent (ADK + Gemini)
           |-- search / lookup / create_checkout   (UCP, mock e-commerce store)
-          |-- check_fraud_risk  -> fraud_client -> FastAPI on Render -> Model A (+ Model B)
+          |-- check_fraud_risk  -> fraud_client -> FastAPI on Render -> Model A
           |                                         returns: risk, score, reasons, action
           '-- complete_purchase (guard: refuses without a fresh fraud check)
                  -> verify merchant signature (AP2) -> create mandates -> complete checkout
@@ -60,11 +60,11 @@ Decision actions: **allow**, **ask confirmation**, **hold for review**, **block*
 | `agent_payments/buyer_profile.py` | Mock buyer profile: card network, card type, email domain (no card numbers or full emails) |
 | `agent_payments/merchants.py` | Mock e-commerce store(s), including a switchable "bad merchant" mode |
 | `training/` | Shared training code: features, split, evaluation, explanations |
-| `notebooks/` | One notebook per stage, 01 to 05 |
+| `notebooks/` | One notebook per stage, 01 to 07 (07 = the one-time test evaluation) |
 | `fraud_api/` | FastAPI service deployed on Render, with `artifacts/` (models, thresholds, metrics) committed |
 | `dashboard/` | Streamlit page listing flagged transactions with reasons |
 | `tests/` | Tests per feature, attack texts, `results/test_log.csv` |
-| `docs/` | `plan.md`, `decisions.md`, `limitations.md` |
+| `docs/` | `plan.md`, `decisions.md`, `limitations.md`, `readme_notes.md` (README draft sections for step 11) |
 | `data/`, `logs/` | Local only, git-ignored |
 
 Two dependency sets, kept separate: `pyproject.toml` (agent side, with groups `dev`, `dashboard`, `training`) and `fraud_api/requirements.txt` (Render).
@@ -75,10 +75,10 @@ Two dependency sets, kept separate: `pyproject.toml` (agent side, with groups `d
 - **Features:** only what exists at checkout: amount (raw and log), per-card velocity from past rows (counts in 1 h and 24 h, seconds since previous, mean of earlier amounts, amount ratio, new-card flag), and card network (`card4`), card type (`card6`) and email domain (`P_emaildomain`) as categories (added 2026-12-18 after a fixed-rule check, see `docs/decisions.md`). No hour, day or product type (`ProductCD`) features: their meaning is unknown, so the agent could only guess them. Card identity is an approximation built from `card1`, `card2`, `card3`, `card5`, `addr1` (a more precise ID using `D1` was tried in step 3.3 and rejected because it over-split cards; `D1` is never a feature). In the agent, card network, card type and email domain come from a mock buyer profile (`agent_payments/buyer_profile.py`).
 - **Split:** sort by `TransactionDT`, 70% train, 15% validation, 15% test.
 - **Model A (supervised):** logistic regression baseline, then LightGBM (tuned with Optuna on validation), with Random Forest as a comparison only.
-- **Model B (unsupervised):** Isolation Forest on unlabeled rows, optional Keras autoencoder. Labels are used only for evaluation.
+- **Model B (unsupervised):** Isolation Forest on unlabeled rows (frozen in `fraud_api/artifacts/model_b.joblib`, not loaded by the API). Labels are used only for evaluation. No Keras autoencoder (TensorFlow does not fit Render's free tier; README next step).
 - **Metric:** headline numbers are precision and recall at the chosen operating threshold (business impact). PR-AUC computed as **average precision** is used to compare and shortlist models (random baseline = the fraud rate of the evaluated split, about 0.035 overall but it drifts), plus recall at precision 0.5, a score band table, confusion matrix and a cost metric. Also report PR-AUC on clean-ID rows (closest to the agent).
 - **Thresholds:** picked on validation by minimizing cost (assumption: missed fraud costs 1, wrongly blocked real buyer costs 0.1).
-- **Agent rollout:** Model A first. Model B is added later, only if evaluation shows it helps.
+- **Agent rollout:** Model A only. Model B was **not deployed**: it did not lower cost on validation (step 9.3) and was close to random on test (step 9.4). B's job is a reviewer watchlist in step 10 (per-card cap, skip rule-held checkouts; see `docs/decisions.md`).
 - **Explanations:** SHAP top contributing features for A, turned into readable sentences. Model B reasons are coarser (features furthest from normal). Gemini may rephrase reasons but must use **only** the reasons it is given.
 
 ## 7. Build order and status
@@ -93,7 +93,7 @@ Update the checkboxes as steps finish. Do one step per session.
 - [x] 6. Decision tiers and cost-based thresholds
 - [ ] 7. Prompt-injection defenses and attack scenarios
 - [x] 8. Explanations (SHAP, then Gemini wording)
-- [ ] 9. Model B, comparison on the test set, combination rule
+- [x] 9. Model B, comparison on the test set, combination rule (B not deployed; test split used once, results in `tests/results/test_results.json`)
 - [ ] 10. Streamlit dashboard
 - [ ] 11. README, test log, limitations, demo recording, buffer
 

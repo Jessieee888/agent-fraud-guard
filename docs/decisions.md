@@ -1709,3 +1709,35 @@ Rules written in notebook 04 (part 2) before running. Results:
   are one card ID (1,453 rows, no fraud) with hour/day counts beyond train's maximum.
   Consequence for step 10: the B watchlist gets a per-card cap.
 - Not rerun: the chart's "random" label overlaps the curves; cosmetic, so left.
+
+## 2026-12-22: After 9.4, keep Isolation Forest; fixes planned for B's watchlist
+
+- Keep Isolation Forest, frozen as it is (her decision). No other unsupervised method:
+  on test the distance baseline, a completely different method, collapsed the same way
+  (top 1%: 2 fraud in 886), because the busy card is genuinely far from normal. LOF, an
+  autoencoder, one-class SVM or a Gaussian mixture all ask "far from normal?" too. A method
+  picked after seeing the test could not be measured honestly (test used once; validation
+  does not contain the burst), and the cut order drops B before Streamlit.
+- Planned for the step 10 watchlist (design rules, not tuning; the frozen B is unchanged):
+  1. Per-card cap: at most 1 checkout per card ID per day on the list, so one busy card
+     cannot fill it (on test, 776 of B's top 886 rows were one card).
+  2. Skip what the rules layer already handles: checkouts that the rules hold (for example
+     rapid repeats) are left off B's list; bursts are the rules' job.
+  3. Also from the earlier watchlist plan: only paid checkouts that A allowed or confirmed
+     (A-held ones are already in the hold queue); a short top-N list per day; a verdict is
+     recorded only (no past decision or model changes, logs stay append-only); "looks fine"
+     counts as a B false alarm; metric = share of watchlist items reviewers call fraud.
+- README next steps, not built: drop the count features from B (velocity left to A and the
+  rules); refit B regularly on recent data; "unusual for this card" (compare a checkout with
+  the card's own past instead of with everyone), which needs a fresh validation round.
+- Offered, not decided: an after-the-fact look at the capped list on test, which could only
+  be reported as such, never as a headline number.
+
+## 2026-12-22: Step 9.6, docs (step 9 done)
+
+- `docs/readme_notes.md` (new): ready-to-paste README sections, merged in step 11 (no README
+  exists yet). Written so far: test results (A at the hold line, model comparison), Model B
+  (why, deploy rule, not deployed, why it collapsed on test, caveats, watchlist), next steps.
+- CLAUDE.md: step 9 ticked; Model B marked not deployed, no autoencoder; notebooks 01 to 07.
+- Consistency check: test_results.json, notebook 07's results cell, this log and
+  limitations.md give the same numbers.
