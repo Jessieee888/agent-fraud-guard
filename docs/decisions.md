@@ -1850,3 +1850,60 @@ Rules written in notebook 04 (part 2) before running. Results:
   real card numbers) and the feedback loop to reset a card whose past is fraud.
 - `training/model_b_own.py`, `tests/test_model_b_own.py` (9), notebook 09. Frozen B, API and
   test split untouched.
+
+## 2026-12-22: B trained on non-fraud rows only, declared before running
+
+- Option (a): the same Isolation Forest as the frozen B (10 features, spec from
+  `model_b.json`, 100 trees x 256 rows, seeds 0/1/2), trained only on train rows labeled
+  not fraud. She noted it is no longer unsupervised: it is semi-supervised (novelty
+  detection): labels clean the training data, B still learns only "normal". A shop with no
+  labels could not do this.
+- Win rule: beats the global B of the same seed by more than 0.0018 validation PR-AUC on
+  all 3 seeds. Also reported: the fair extra-flags test, top 1% precision.
+- Test split closed unless she decides otherwise after seeing the validation result (a
+  standard method, not shaped by the test, so a single labeled addendum would be possible;
+  her call, recorded if taken).
+
+## 2026-12-22: B on non-fraud rows only, results (validation only): not adopted
+
+- PR-AUC seeds 0/1/2: 0.0645 / 0.0629 / 0.0677 vs global 0.0639 / 0.0658 / 0.0656
+  (+0.0006 / -0.0028 / +0.0021): seed noise, rule fails, no test addendum. Fair extra-flags
+  test and top 1% (10.3% vs 10.0%) about the same; A's next rows far ahead.
+- Why: fraud is 3.5% of train rows and each tree sees 256 rows (about 9 fraud), too few to
+  form a "fraud looks normal" cluster; most fraud overlaps real checkouts in B's features.
+  B's limit is its features, not contamination of its training data.
+- `notebooks/10_model_b_non_fraud_only.ipynb`. Frozen B, API and test split untouched.
+
+## 2026-12-22: Correction to the grouped-B result
+
+- Her question: "without the merged card IDs, is there no improvement?" Checked on
+  validation without the frequent group's rows (81,215 rows): 3-group B 0.0675 / 0.0685 /
+  0.0697 vs global 0.0642 / 0.0643 / 0.0646 (+0.003 to +0.005, every seed above 0.0018).
+- So the earlier entry overstated it: about half of the gain is the merged-ID effect, about
+  half comes from ranking each checkout within its own kind of buyer (percentiles per group
+  stop first purchases from crowding the top; ranking within first and occasional barely
+  changed). Decision unchanged: validation only, test closed, B still far behind A in the
+  fair extra-flags test. Notebook 08's results cell carries the correction.
+
+## 2026-12-22: 9.3 combination test for the 3-group B, declared before running
+
+- Her request: test A + 3-group B with the exact 9.3 method. Validation split by time
+  (earlier / later half, as 9.3); B's line picked by lowest cost on the earlier half
+  (`combine.best_line`), cost judged on the later half against A alone (1,387.55); same
+  cost table; variant 1 all checkouts, variant 2 first purchases only; seeds 0/1/2.
+- Same deploy rule as 9.3: a variant passes only if its later-half cost is below A alone on
+  all 3 seeds. Validation only, test closed; even a pass would be reported, not deployed,
+  without a new decision. Added as a section of notebook 08.
+
+## 2026-12-22: 9.3 combination test for the 3-group B: fails
+
+- Later-half cost vs A alone (1,387.55), seeds 0/1/2: variant 1 (all checkouts) +3.75 /
+  +4.55 / +0.50 (original B +12.40 / +2.60 / +9.55, reproduced); variant 2 (first purchases
+  only) +10.60 / +9.15 / +10.80 (original B +13.20 / +1.70 / +0.80). Never lower than A
+  alone: fails the deploy rule. In variant 1 it does less harm than the original B (mean
+  +2.93 vs +8.18; higher lines, 6 to 73 extra holds stopping 0 to 2 fraud).
+- Also on rows without the merged IDs (her question): 3-group B ranks better overall (PR-AUC
+  +0.003 to +0.005, top 1% +1 to +2 points) but picks less fraud from what A lets through
+  at +1% (37-39 vs 41-44) and none on first purchases (0 vs 26-30). Conclusion: 3-group B =
+  better general anomaly ranker; original B = better partner for A's watchlist. Original B
+  stays the watchlist model.
