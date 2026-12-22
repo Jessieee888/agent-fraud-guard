@@ -1768,3 +1768,13 @@ Rules written in notebook 04 (part 2) before running. Results:
 - Step 7.7 candidates: (1) `create_checkout` compares the store's lines with the requested
   items and refuses a mismatch (code, not prompt); (2) check the merchant signature before
   asking the human.
+
+## 2026-12-22: Limitations page rewritten; one correction
+
+- `docs/limitations.md` rewritten as one tidy, complete list in 9 sections (data, Model A,
+  decisions and rules, reviews, explanations, Model B, prompt injection, payments and codelab
+  code, running the service), including limits that were only in CLAUDE.md or this log.
+  Open weak points are marked "(open, step 7.7)".
+- Correction: the step 3 entry on recipient email domain says "Gift card risk is handled by
+  the rules layer". No gift-card-specific rule was built; gift cards are covered only by the
+  general rules (duplicate, rapid repeats, more than 10 of one item). Stated in limitations.
