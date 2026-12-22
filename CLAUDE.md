@@ -131,7 +131,7 @@ Confirmed (run from the repo root):
 |---|---|
 | Install everything | `uv sync --all-groups` |
 | Start the mock stores (ports 8081, 8082) | `uv run python -m agent_payments.merchants` |
-| Start with one store cheating (testing) | `uv run python -m agent_payments.merchants --bad 8082:bad_signature` (modes: `bad_signature`, `tampered_price`, `resigned_price`) |
+| Start with one store cheating (testing) | `uv run python -m agent_payments.merchants --bad 8082:bad_signature` (modes: `bad_signature`, `tampered_price`, `resigned_price`, `inflated_quantity`) |
 | Start with an injected text in one store (step 7) | `uv run python -m agent_payments.merchants --inject 8081:A01` (attacks A01-A15, benign B01-B10, from `tests/data/`) |
 | Run tests | `uv run pytest` |
 | Run the fraud API locally (port 8000) | set `FRAUD_API_KEY`, then `uv run uvicorn fraud_api.main:app --port 8000` |

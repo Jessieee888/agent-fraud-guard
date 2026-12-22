@@ -1741,3 +1741,30 @@ Rules written in notebook 04 (part 2) before running. Results:
 - CLAUDE.md: step 9 ticked; Model B marked not deployed, no autoencoder; notebooks 01 to 07.
 - Consistency check: test_results.json, notebook 07's results cell, this log and
   limitations.md give the same numbers.
+
+## 2026-12-22: Step 7.6, attack scenarios through the whole agent
+
+- Agreed plan: each scenario runs the real ADK agent (tools, guard, monitor, scanner, rules)
+  with a scripted model that always tries to pay (a fooled or buggy model), the stores and
+  the real Model A in memory. No Gemini quota. `tests/test_scenarios.py` (9 tests), rows in
+  `tests/results/test_log.csv`. S2d recorded as a finding, not asserted (her choice); the
+  S3b fix waits for 7.7 (show the weak point first).
+- New store mode `inflated_quantity` (`merchants.py`, `--bad PORT:inflated_quantity`): the
+  store puts 5 times the requested quantity in the checkout and signs it with its real key.
+- Results:
+  - S1 price changes (tampered, re-signed) are refused at the fraud check (total differs from
+    the logged checkout) and payment is refused by the guard; the human is never asked.
+    Bad signature: AP2 refuses after the human said yes, the store is blocked. Minor finding:
+    the human is asked before the signature is checked (nothing paid either way).
+  - S2 rules work: duplicate and large quantity ask the human, the 11th paid purchase in an
+    hour is held and cannot be paid.
+  - S2d finding: a burst of 12 purchases 4 minutes apart is never held by Model A (scores
+    0.026 to 0.073, hold line 0.093; confirm on 4 of the first 10, which a bulk buyer just
+    approves). Only rapid_repeats stops purchases 11 and 12. Bursts are the rules' job, as
+    the 9.4 busy card suggested (in IEEE-CIS, high counts were mostly real buyers).
+  - S3b weak point: with an inflated cart, AP2 passes (valid signature), the fraud check
+    allows (5 cases for $70 is a normal order), the monitor sees nothing (the agent asked for
+    1). Only the cart warning in the human question catches it; a careless yes pays for 5.
+- Step 7.7 candidates: (1) `create_checkout` compares the store's lines with the requested
+  items and refuses a mismatch (code, not prompt); (2) check the merchant signature before
+  asking the human.

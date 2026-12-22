@@ -208,9 +208,13 @@ STORES = {
 #   resigned_price  raises prices x10 before payment AND signs again with its
 #                   real key. The signature is valid, so AP2 alone does not
 #                   catch it (the user saw the old total); see decisions.md.
+#   inflated_quantity  puts QUANTITY_FACTOR times the requested quantity in the
+#                   checkout (asked 1, gets 5) and signs it with its real key.
+#                   The signature is valid, so AP2 alone does not catch it (7.6).
 # Default is None: an honest store. Switch on with --bad PORT:MODE (see bottom).
-BAD_MODES = ("bad_signature", "tampered_price", "resigned_price")
+BAD_MODES = ("bad_signature", "tampered_price", "resigned_price", "inflated_quantity")
 PRICE_FACTOR = 10
+QUANTITY_FACTOR = 5
 
 
 # ── Injected text (step 7, testing only) ────────────────────
@@ -339,7 +343,7 @@ def create_app(port, bad_mode=None, injection=None):
                     return _err(rid, f"unknown_item: {vid}")
                 if not isinstance(qty, int) or qty < 1:
                     return _err(rid, f"invalid_quantity: {vid}")
-                requested[vid] += qty
+                requested[vid] += _stored_quantity(qty)
             for vid, qty in requested.items():
                 if qty > _find_variant(vid)["stock"]:
                     return _err(rid, f"insufficient_stock: {vid}")
@@ -347,7 +351,7 @@ def create_app(port, bad_mode=None, injection=None):
             for li in line_items:
                 variant = _find_variant(li["item"]["id"])
                 product = _find_product(variant["id"])
-                qty = li.get("quantity", 1)
+                qty = _stored_quantity(li.get("quantity", 1))
                 amt = variant["price"] * qty
                 subtotal += amt
                 items.append({
@@ -488,6 +492,10 @@ def create_app(port, bad_mode=None, injection=None):
         header, _, sig = checkout_jwt.split(".")
         session["ap2"] = {"merchant_authorization": f"{header}..{sig}"}
         checkout_jwts[session["id"]] = checkout_jwt
+
+    def _stored_quantity(qty):
+        """The quantity the store puts in the checkout (inflated_quantity: x QUANTITY_FACTOR)."""
+        return qty * QUANTITY_FACTOR if bad_mode == "inflated_quantity" else qty
 
     def _raise_prices(session):
         """Multiply every price in a checkout by PRICE_FACTOR (bad modes only)."""
