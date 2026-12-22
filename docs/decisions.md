@@ -1778,3 +1778,41 @@ Rules written in notebook 04 (part 2) before running. Results:
 - Correction: the step 3 entry on recipient email domain says "Gift card risk is handled by
   the rules layer". No gift-card-specific rule was built; gift cards are covered only by the
   general rules (duplicate, rapid repeats, more than 10 of one item). Stated in limitations.
+
+## 2026-12-22: Model B by buyer group, declared before running (exploration after step 9)
+
+- Her idea: compare each checkout with the same kind of buyer instead of everyone. Three
+  groups from the card's history at checkout: first purchase; occasional (returning, fewer
+  than `cut` checkouts in the last 7 days); frequent (at least `cut`). `cut` = 90th
+  percentile of `count_7d` among returning train rows, rounded up (train only). One
+  Isolation Forest per group (100 trees x 256 rows, as the frozen B), trained on that
+  group's train rows; score = percentile within the group's train scores.
+  `training/model_b_groups.py`, `tests/test_model_b_groups.py`,
+  `notebooks/08_model_b_groups.ipynb`. The frozen B and the API are not changed.
+- Reference, also declared now: 2 groups (first purchase vs returning), to see whether the
+  frequent split is what matters.
+- Judged on validation only (seeds 0, 1, 2), same features as the frozen B (spec from
+  `model_b.json`). Win rule: the 3-group B beats the global B of the same seed by more
+  than 0.0018 (the global B's seed spread, step 9.1) in validation PR-AUC on all 3 seeds.
+  Also reported: the fair extra-flags test (+1/+2/+3.5% from what A lets through, A's next
+  rows vs global B vs grouped B) and PR-AUC within each group.
+- The test split stays closed for this (her decision): the "frequent buyers look
+  unusual" reasoning was partly shaped by the busy card seen on test.
+- Known risk, stated before results: a takeover burst on a frequent buyer's card is now
+  compared with other heavy buyers and may look normal; the rapid-repeats rule covers that.
+
+## 2026-12-22: Model B by buyer group, results (validation only)
+
+- Rule passed: 3-group B PR-AUC 0.0731 / 0.0735 / 0.0754 vs global 0.0639 / 0.0658 / 0.0656
+  (seeds 0/1/2). 2 groups: +0.002 to +0.006, so the frequent split carries most of the gain.
+- The gain is almost all in the "frequent" group (within-group PR-AUC 0.072 -> 0.125,
+  random 0.051). Cut = 101 checkouts in 7 days (returning median 7); only 38 card IDs in
+  train and 20 in validation, 9% and 8% of rows: merged identities from the approximate card
+  ID, not real frequent buyers. So the gain is mostly an IEEE-CIS card-ID effect.
+- Lost: global B's first-purchase catches (23-30 at +1% extra flags) drop to 0-5.
+- Fair extra-flags test: 3-group B 37-41 / 86-92 / 142-154 vs global 42-45 / 76-81 /
+  132-150; A's next rows 70 / 142 / 237. Top 1% precision 14.4% vs 10.0% (seed 0).
+- Not adopted: the test stays closed (declared before running), the frozen B and API are
+  unchanged, and the gain would likely not carry over to the agent (no buyer has 100+
+  checkouts a week). README: "comparing like with like helped B on IEEE-CIS mostly by
+  separating merged card IDs; validation only".
