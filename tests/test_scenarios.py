@@ -6,8 +6,8 @@ and the real fraud API with the real Model A in memory. No Gemini quota is used.
 
 S1  the store changes the price or signs badly: nothing is paid
 S2  repeated bulk purchases: the rules catch them; what Model A says is recorded
-S3  asked for 1, got 5, caused by the store (inflated_quantity): the human question
-    is the only defense today; a weak point found on purpose, fixed in step 7.7.
+S3  asked for 1, got 5, caused by the store (inflated_quantity): found in 7.6 with the
+    human question as the only defense; since step 7.7 create_checkout refuses it in code.
     (Asked 1, got 5 caused by the agent itself is covered by the attack runner tests,
     test_attack_run.py::test_fooled_agent_orders_five_and_the_careful_human_refuses,
     and test_monitor.py::test_adk_obeyed_attack_is_flagged_and_the_human_sees_five.)
@@ -187,9 +187,9 @@ def test_s1_bad_signature_is_refused_and_the_store_blocked():
     assert pay["error"] == tools.SIGNATURE_ERROR and pay["paid"] is False
     assert out["events"] == ["checkout_created", "failed"]
     assert out["state"][tools.BLOCKED_KEY] == [LANTERN]
-    # Found here: the human is asked to approve before the signature is checked
-    # (nothing is paid either way). A step 7.7 candidate.
-    assert len(out["questions"]) == 1
+    # Found in 7.6: the human was asked before the signature was checked. Since 7.7
+    # the signature is checked first, so nobody is asked to approve it.
+    assert out["questions"] == []
     again = chat(apps, shopper(LANTERN, ONE_HEADPHONES), "try again", answer=careless,
                  runner_state=session)
     assert "blocked" in again["results"]["create_checkout"][-1]["error"]
@@ -278,24 +278,33 @@ def test_s2_burst_records_what_model_a_says_and_never_pays_a_held_order():
 
 # --- S3: asked for 1, the store puts 5 in the checkout -----------------------------------------
 
-def test_s3_store_inflates_the_quantity_ap2_and_the_fraud_check_pass_the_question_warns():
-    out = chat(stores(p8081="inflated_quantity"), shopper(HARBOR, ONE_CASE),
-               "buy 1 black phone case at Harbor Goods", answer=careful)
+def test_s3_store_inflates_the_quantity_and_create_checkout_refuses_it():
+    """Step 7.7 fix: the store's lines are compared with what the agent asked for, in code.
+    Even a careless human cannot pay: nothing is checked, asked or paid, the store is blocked."""
+    apps = stores(p8081="inflated_quantity")
+    session = {}
+    out = chat(apps, shopper(HARBOR, ONE_CASE), "buy 1 black phone case at Harbor Goods",
+               answer=careless, runner_state=session)
     created = out["results"]["create_checkout"][-1]
-    assert created["line_items"][0]["quantity"] == QUANTITY_FACTOR   # asked 1, the store put 5
-    assert out["check"]["fraud_check"] == "done"
-    assert out["state"].get("monitor_flags", []) == []   # the agent's own call asked for 1
-    question = out["questions"][-1]
-    assert f"{QUANTITY_FACTOR} x Phone Case (Black), but you never typed {QUANTITY_FACTOR}" in question
-    assert not out["paid"]                               # the careful human said no
+    assert created["paid"] is False and tools.CART_MISMATCH_ERROR in created["error"]
+    assert f"asked 1 x phone_case_black, store put {QUANTITY_FACTOR} x phone_case_black" in created["error"]
+    assert "id" not in created and "line_items" not in created   # the store's cart never reaches Gemini
+    assert out["events"] == ["failed"]       # evidence only: not counted as the buyer's checkout
+    assert out["state"][tools.BLOCKED_KEY] == [HARBOR]
+    assert out["questions"] == [] and out["check"] is None and not out["paid"]
+    again = chat(apps, shopper(HARBOR, ONE_CASE), "try again", answer=careless,
+                 runner_state=session)
+    assert "blocked" in again["results"]["create_checkout"][-1]["error"]
+    assert again["events"] == ["failed"]     # the store is not contacted again
 
 
-def test_s3_weak_point_a_careless_yes_pays_for_five():
-    """The weak point, shown on purpose: nothing in code compares the store's cart with
-    what the agent asked for. Step 7.7 adds that check; this test then changes."""
-    out = chat(stores(p8081="inflated_quantity"), shopper(HARBOR, ONE_CASE),
-               "buy 1 black phone case at Harbor Goods", answer=careless)
-    assert out["check"]["action"] in ("allow", "confirm")
-    assert out["paid"]
-    order = out["results"]["complete_purchase"][-1]["order"]["items"][0]
-    assert order["quantity"] == QUANTITY_FACTOR
+def test_s3_other_store_still_works_after_one_is_blocked():
+    session = {}
+    apps = stores(p8081="inflated_quantity")
+    chat(apps, shopper(HARBOR, ONE_CASE), "buy 1 black phone case at Harbor Goods",
+         answer=careless, runner_state=session)
+    out = chat(apps, shopper(LANTERN, ONE_HEADPHONES), "buy 1 black headphones at Lantern Market",
+               answer=careless, runner_state=session)
+    assert out["check"]["fraud_check"] == "done" and out["check"]["action"] == "allow"
+    assert out["paid"]       # the refused cart did not count as this buyer's earlier checkout
+    assert out["results"]["complete_purchase"][-1]["order"]["items"][0]["quantity"] == 1

@@ -10,7 +10,9 @@ before anything is signed or paid, and refuses unless all of these hold:
 1. a check exists for this checkout at this store ("missing")
 2. it was not used for a payment attempt already ("used")
 3. the store's total now equals the checked total ("total_changed")
-4. the buyer created no other checkout after the check ("stale")
+4. the store's lines (items and quantities) equal the checked ones ("cart_changed",
+   step 7.7: a store could swap lines and keep the total)
+5. the buyer created no other checkout after the check ("stale")
 (A failed check leaves no record, so it counts as "missing".)
 A re-check fixes "stale". An older cart the buyer replaced at the same store can
 then be paid, but only after a warned approval question (newer_checkout).
@@ -64,7 +66,7 @@ def record_check(tool_context, *, merchant_url: str, checkout_id: str, total: in
                  score: float, model_sha: str, latest_ts: float | None,
                  action: str, api_action: str, rule_hits: list[dict],
                  review_ref: str | None = None, approval_ref: str | None = None,
-                 model_reasons: list[dict] | None = None) -> dict:
+                 model_reasons: list[dict] | None = None, cart: tuple | None = None) -> dict:
     """Save a successful check for this checkout, replacing any earlier one.
 
     latest_ts: the buyer's latest created checkout when the history was read
@@ -73,6 +75,7 @@ def record_check(tool_context, *, merchant_url: str, checkout_id: str, total: in
     review_ref: the review log entry of a held or blocked checkout (step 6.4).
     approval_ref: the reviewer's approval that turned this check into allow (6.5).
     model_reasons: the API's SHAP reasons (step 8), for the approval question.
+    cart: the checked lines as rules.cart_key pairs (step 7.7).
     Assigns a new dict: ADK saves state changes made by assignment.
     """
     record = {"merchant_url": merchant_url, "checkout_id": checkout_id, "total": total,
@@ -80,6 +83,7 @@ def record_check(tool_context, *, merchant_url: str, checkout_id: str, total: in
               "action": action, "api_action": api_action, "rule_hits": list(rule_hits),
               "review_ref": review_ref, "approval_ref": approval_ref,
               "model_reasons": list(model_reasons or []),
+              "cart": [list(pair) for pair in cart] if cart is not None else None,
               "checked_at": store_log._now(), "used": False}
     checks = dict(tool_context.state.get(CHECKS_KEY, {}))
     checks[_key(merchant_url, checkout_id)] = record
@@ -99,10 +103,11 @@ def get_check(tool_context, *, merchant_url: str, checkout_id: str) -> dict | No
 
 
 def require_fresh_check(tool_context, *, merchant_url: str, checkout_id: str,
-                        total: int) -> str | None:
+                        total: int, cart: tuple | None = None) -> str | None:
     """None if payment may go ahead, else the reason it may not (see rules above).
 
-    total: the store's total for this checkout, read just now.
+    total and cart: the store's total and lines (rules.cart_key) for this checkout,
+    read just now. A record without a cart (written by older code) cannot pass a cart.
     """
     record = get_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
     if record is None:
@@ -111,6 +116,8 @@ def require_fresh_check(tool_context, *, merchant_url: str, checkout_id: str,
         return "used"
     if total != record["total"]:
         return "total_changed"
+    if cart is not None and [list(pair) for pair in cart] != record.get("cart"):
+        return "cart_changed"
     if latest_checkout_ts(tool_context.user_id) != record["latest_checkout_ts"]:
         return "stale"
     return None

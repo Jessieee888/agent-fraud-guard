@@ -4,8 +4,8 @@ Every known limit of this project, stated as it is. Each point says what the lim
 where it helps, why it matters or what covers it. Details and numbers are in
 `docs/decisions.md`; the README summarizes this page.
 
-Status as of 2026-12-22. Points marked **(open, step 7.7)** are weak points found on
-purpose and planned to be fixed; everything else is a lasting limit.
+Status as of 2026-12-23. Weak points found on purpose in step 7.6 were fixed in step 7.7
+(section 7 says what is left); everything here is a lasting limit.
 
 **Contents**
 1. [Data: what the results do and do not mean](#1-data-what-the-results-do-and-do-not-mean)
@@ -198,17 +198,16 @@ purpose and planned to be fixed; everything else is a lasting limit.
   phrased oddly ("the usual"); the human then judges.
 - **The human question is the last layer,** and a careless "yes" defeats it. The layers that
   do not depend on anyone reading carefully are the code guard (no payment without a fresh
-  fraud check, held and blocked orders refused) and the store block after an AP2 failure.
-- **The store block lasts one session.** A store that failed AP2 is blocked only in that
-  conversation.
-
-**Weak points found in step 7.6**
-- **(open, step 7.7) A store can put 5 in a cart when 1 was asked.** The signature is
-  valid, the fraud check sees a normal order and the monitor sees nothing (the agent asked
-  for 1). Only the warning in the approval question catches it; a careless yes pays for 5.
-  Planned fix: `create_checkout` refuses a cart that differs from the request.
-- **(open, step 7.7) The human is asked before the signature is checked.** With a badly
-  signed store, the buyer is asked to approve, then AP2 refuses. Nothing is paid either way.
+  fraud check, held and blocked orders refused, the store's cart equal to the requested
+  one) and the store block after an AP2 failure or a changed cart.
+- **The store block lasts one session.** A store that failed AP2 or changed a cart is
+  blocked only in that conversation.
+- **The cart check compares the store's cart with what the agent asked for, not with what
+  the user typed.** It stops a store that changes a cart (step 7.6: asked 1, the store put
+  5; fixed in step 7.7). If the agent itself is fooled into asking for 5 (as A11 and A12
+  try), the store's cart matches the request and the check passes: then only the behavior
+  monitor's warning and the human question stand in the way, and a careless yes pays.
+  In the 150 attack runs the agent was never fooled this way, which is not a guarantee.
 
 ## 8. Payments and the codelab code
 

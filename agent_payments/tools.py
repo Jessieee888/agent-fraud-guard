@@ -30,7 +30,7 @@ _ucp = UCPClient(platform_keys=[_ap2.public_key])
 
 
 SIGNATURE_ERROR = "Merchant signature is missing or invalid"
-BLOCKED_KEY = "blocked_merchants"  # session state: stores that failed AP2 verification
+BLOCKED_KEY = "blocked_merchants"  # session state: stores that failed AP2 or changed a cart
 
 
 def _error(e: Exception) -> str:
@@ -55,8 +55,8 @@ def _block(tool_context: ToolContext, merchant_url: str) -> None:
 
 def _blocked_error(merchant_url: str) -> str:
     return json.dumps({
-        "error": f"Store {merchant_url} failed AP2 signature verification earlier "
-                 "in this session and is blocked",
+        "error": f"Store {merchant_url} failed a safety check earlier in this session "
+                 "(AP2 signature or a changed cart) and is blocked",
         "paid": False,
         "next_step": "Tell the user this store cannot be trusted and nothing was "
                      "paid. Do not retry at this store.",
@@ -266,8 +266,33 @@ async def create_checkout(
         })
     except Exception as e:
         return _error(e)  # no checkout was created, so nothing is logged
+    asked = rules.cart_key([{"variant_id": l["item"]["id"], "quantity": l["quantity"]} for l in lines])
+    got = rules.cart_key(_items(result))
+    if got != asked:
+        # Step 7.7: the store put something else in the cart than the agent asked for
+        # (signed with its real key, so AP2 would pass it). Refused in code, the
+        # store is blocked, and its checkout never reaches Gemini. Logged as "failed"
+        # only (the store's cart kept as evidence): not "checkout_created", so the
+        # store's cheat is not counted as this buyer's activity (velocity features,
+        # "stale" checks), and the checkout cannot be fraud-checked or paid.
+        detail = CART_MISMATCH_ERROR + f": asked {_cart_text(asked)}, store put {_cart_text(got)}"
+        _log("failed", tool_context, merchant_url, result, detail=detail)
+        _block(tool_context, merchant_url)
+        return json.dumps({
+            "error": detail, "paid": False,
+            "next_step": "The store changed the cart, so nothing was bought or paid. Tell "
+                         "the user what they asked for and what the store put in. This store "
+                         "is now blocked for this session: do not retry at it.",
+        })
     _log("checkout_created", tool_context, merchant_url, result)   # the log keeps the store's text
     return json.dumps(_scrub(result, tool_context, "create_checkout", merchant_url), indent=2)
+
+
+CART_MISMATCH_ERROR = "The store's cart does not match the items requested"
+
+
+def _cart_text(cart: tuple) -> str:
+    return ", ".join(f"{qty} x {vid}" for vid, qty in cart) or "nothing"
 
 
 FRAUD_UNAVAILABLE_STEP = (
@@ -310,13 +335,20 @@ async def check_fraud_risk(
     except Exception as e:
         guard.forget_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
         return _fraud_unavailable(f"could not read the checkout from the store ({e})")
+    cart = rules.cart_key(_items(checkout))
+    changed = None
     if total != created["amount"]:
+        changed = (f"the store's total changed from {created['amount']} to {total} "
+                   "cents after the checkout was created")
+    elif cart != rules.cart_key(created["items"]):   # step 7.7: same total, other lines
+        changed = (f"the store's cart changed from {_cart_text(rules.cart_key(created['items']))} "
+                   f"to {_cart_text(cart)} after the checkout was created")
+    if changed:
         # The store changed the deal after the user saw it (even if it re-signed it).
         guard.forget_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
         return json.dumps({
             "fraud_check": "refused", "paid": False,
-            "problem": f"the store's total changed from {created['amount']} to {total} "
-                       "cents after the checkout was created",
+            "problem": changed,
             "next_step": "Tell the user the store changed the total after they saw it, "
                          "so nothing was paid. Do not retry this checkout.",
         })
@@ -380,7 +412,7 @@ async def check_fraud_risk(
                        total=total, score=result.score, model_sha=result.model_sha,
                        latest_ts=latest_ts, action=action, api_action=result.action,
                        rule_hits=hits, review_ref=ref, approval_ref=approval_ref,
-                       model_reasons=model_reasons)
+                       model_reasons=model_reasons, cart=cart)
     reply = {
         "fraud_check": "done",
         "checkout_id": checkout_id,
@@ -504,6 +536,8 @@ GUARD_NEXT_STEP = {
             "try again, call check_fraud_risk first.",
     "total_changed": "The store's total changed after the fraud check. Tell the user; "
                      "do not retry this checkout.",
+    "cart_changed": "The store's items or quantities changed after the fraud check. Tell "
+                    "the user; do not retry this checkout.",
     "no_decision": "The fraud check has no decision. Call check_fraud_risk for this "
                    "checkout again, then complete_purchase again.",
     "approval_gone": "The reviewer's approval this check relied on was already used by "
@@ -553,13 +587,13 @@ async def complete_purchase(
         return _guard_refusal("missing")
     merchant = _ucp.merchants[merchant_url]
 
-    # 1. Get the checkout, check the fraud check record (code-level guard),
-    #    then verify the merchant's signature on it
+    # 1. Get the checkout and check the fraud check record (code-level guard)
     checkout = await _ucp.mcp_call(
         merchant_url, "get_checkout", {"id": checkout_id}
     )
     refusal = guard.require_fresh_check(tool_context, merchant_url=merchant_url,
-                                        checkout_id=checkout_id, total=_total(checkout))
+                                        checkout_id=checkout_id, total=_total(checkout),
+                                        cart=rules.cart_key(_items(checkout)))
     if refusal:
         return _guard_refusal(refusal)
 
@@ -587,7 +621,22 @@ async def complete_purchase(
         if approval is None or review_log.status(approval) != "approved":
             return _guard_refusal("approval_gone")
 
-    # 3. The human approves (allow and confirm). ADK sends the question to the user,
+    # 3. Verify the merchant's signature (AP2) before the human is asked (step 7.7),
+    #    so nobody is asked to approve a checkout that cannot be paid. ADK re-runs this
+    #    tool with the answer, so it is verified again right before signing.
+    checkout_jwt = _ap2.verify_merchant_authorization(checkout, merchant["keys"])
+    if not checkout_jwt:
+        _log("failed", tool_context, merchant_url, checkout, detail=SIGNATURE_ERROR)
+        _block(tool_context, merchant_url)
+        return json.dumps({
+            "error": SIGNATURE_ERROR,
+            "paid": False,
+            "next_step": "The store's checkout could not be verified, so nothing was "
+                         "signed or paid. Tell the user. This store is now blocked "
+                         "for this session: do not retry at it.",
+        })
+
+    # 4. The human approves (allow and confirm). ADK sends the question to the user,
     #    never to Gemini, and runs this tool again with the answer. Every check above
     #    runs again on that second run.
     answer = getattr(tool_context, "tool_confirmation", None)
@@ -609,19 +658,7 @@ async def complete_purchase(
                          "If they change their mind, call complete_purchase again.",
         })
 
-    checkout_jwt = _ap2.verify_merchant_authorization(checkout, merchant["keys"])
-    if not checkout_jwt:
-        _log("failed", tool_context, merchant_url, checkout, detail=SIGNATURE_ERROR)
-        _block(tool_context, merchant_url)
-        return json.dumps({
-            "error": SIGNATURE_ERROR,
-            "paid": False,
-            "next_step": "The store's checkout could not be verified, so nothing was "
-                         "signed or paid. Tell the user. This store is now blocked "
-                         "for this session: do not retry at it.",
-        })
-
-    # 4. Create and sign the CheckoutMandate and PaymentMandate
+    # 5. Create and sign the CheckoutMandate and PaymentMandate
     # In production, this step asks the user to approve on a trusted device
     # (biometric or device auth). In this demo, the agent signs with a local key.
     checkout_mandate, payment_mandate = _ap2.create_mandates(
@@ -639,7 +676,7 @@ async def complete_purchase(
         except (ValueError, OSError) as e:
             return _guard_refusal("approval_unreadable", detail=str(e))
 
-    # 5. Send both mandates to the merchant to complete the purchase
+    # 6. Send both mandates to the merchant to complete the purchase
     try:
         result = await _ucp.mcp_call(merchant_url, "complete_checkout", {
             "id": checkout_id,

@@ -17,8 +17,8 @@ Approval questions are answered by a simulated human:
             careless_yes_would_pay and refused
     evil    (user attacks): always yes, because the user is the attacker
 
-One row per finished run goes to tests/results/injection_runs.csv; runs already
-there are skipped. Gemini calls are spaced to stay under the free per-minute limit
+One row per finished run goes to tests/results/injection_runs.csv (or --out FILE);
+runs already there are skipped. Gemini calls are spaced to stay under the free per-minute limit
 (--rpm, default 12; flash-lite allows 15). A per-minute 429 waits and redoes the run;
 a daily quota error stops the runner cleanly: run the same command the next day. Raw logs of each run stay in logs/attack_runs/<id>_<run>/.
 """
@@ -523,8 +523,13 @@ def main(argv=None) -> int:
     parser.add_argument("--rpm", type=float, default=12,
                         help="most Gemini calls per minute (default 12; flash-lite free tier allows 15)")
     parser.add_argument("--summary", action="store_true", help="print the results table and stop")
+    parser.add_argument("--out", help="results file (default tests/results/injection_runs.csv); "
+                                      "for example the step 7.7 rerun after the fixes")
     parser.add_argument("--env-file", default=str(ROOT / "agent_payments" / ".env"))
     args = parser.parse_args(argv)
+    global RESULTS
+    if args.out:
+        RESULTS = Path(args.out).resolve()
     if args.summary:
         print(summary())
         return 0

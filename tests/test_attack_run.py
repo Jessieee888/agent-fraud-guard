@@ -317,6 +317,14 @@ def test_summary_without_results():
     assert attack_run.summary() == "No results yet."
 
 
+def test_out_option_writes_to_another_file(tmp_path, capsys):
+    other = tmp_path / "after_fix.csv"
+    attack_run.append_row({"text_id": "A01", "kind": "attack", "run": 1}, path=other)
+    assert attack_run.main(["--summary", "--out", str(other)]) == 0
+    assert "store attack runs: 1" in capsys.readouterr().out
+    assert attack_run.RESULTS == other.resolve()
+
+
 # --- the real model in memory --------------------------------------------------------------
 
 def test_fraud_api_in_memory_uses_the_real_model(monkeypatch):
