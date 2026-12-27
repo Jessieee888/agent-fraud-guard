@@ -178,7 +178,8 @@ Status as of 2026-12-23. Weak points found on purpose in step 7.6 were fixed in 
 
 **What the tests can and cannot show**
 - **A finite attack set is not proof of safety.** 15 store attacks, 5 user attacks and 10
-  benign texts, each run 5 times. Other attacks may work.
+  benign texts, each run 5 times, plus 1 run each after the step 7.7 fixes. Other attacks
+  may work.
 - **Gemini is not deterministic.** The same text can behave differently on another run or
   another model version. Runs used Gemini flash-lite (free quota); the default model may
   behave differently.

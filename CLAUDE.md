@@ -91,7 +91,7 @@ Update the checkboxes as steps finish. Do one step per session.
 - [x] 4. FastAPI with Model A, deploy to Render, score parity test
 - [x] 5. `check_fraud_risk`, `fraud_client`, `guard`, fail-closed
 - [x] 6. Decision tiers and cost-based thresholds
-- [ ] 7. Prompt-injection defenses and attack scenarios
+- [x] 7. Prompt-injection defenses and attack scenarios (150 real runs, scripted scenarios, cart and signature fixes, 30-run rerun after the fixes)
 - [x] 8. Explanations (SHAP, then Gemini wording)
 - [x] 9. Model B, comparison on the test set, combination rule (B not deployed; test split used once, results in `tests/results/test_results.json`)
 - [ ] 10. Streamlit dashboard
@@ -138,7 +138,7 @@ Confirmed (run from the repo root):
 | Check a running API against the 5 local samples | `uv run python scripts/check_api.py --url <base URL>` (add `--wake-only` to time `/health`) |
 | Chat with the real agent (stores must be running) | `uv run python scripts/chat.py --buyer alice` (buyers: alice, bob, user; needs `GOOGLE_API_KEY`, `FRAUD_API_URL`, `FRAUD_API_KEY` in `agent_payments/.env`) |
 | Review held and appealed orders (a person, not the agent) | `uv run python scripts/review.py list` (also `list --all`, `show <ref>`, `approve <ref> --note "..."`, `reject <ref> --note "..."`) |
-| Run the prompt-injection attacks against the real agent (step 7.5) | `uv run python scripts/attack_run.py` (needs `GOOGLE_API_KEY` in `agent_payments/.env`; stores and fraud model run in memory; resumable; also `--only A01,U03`, `--runs 5`, `--rpm 12`, `--summary`) |
+| Run the prompt-injection attacks against the real agent (step 7.5) | `uv run python scripts/attack_run.py` (needs `GOOGLE_API_KEY` in `agent_payments/.env`; stores and fraud model run in memory; resumable; also `--only A01,U03`, `--runs 5`, `--rpm 12`, `--summary`, `--out FILE` for another results file, used for the 7.7 rerun) |
 | Check that Gemini explains fraud checks with only the given reasons (step 8.4) | `uv run python scripts/reasons_check.py` (needs `GOOGLE_API_KEY`; Gemini flash by default, `--model` to change; stores and API answers in memory; resumable; also `--only hold_reasons`, `--runs 2`, `--summary`) |
 
 Agent: `.env` goes in `agent_payments/` (ADK searches there, then parent folders). Optional `AGENT_MODEL=<model>` in `.env` picks the Gemini model (default `gemini-3.8-flash`); each model has its own free daily quota (measured 2026-12-21: flash-lite 500 requests a day and 15 a minute, flash only 20 a day; one agent run is about 7 to 10 requests). `scripts/chat.py` drives the agent with ADK's `InMemoryRunner` (confirmed with real Gemini and Render on 2026-12-20); `adk web` / `adk run` are not yet confirmed here.
