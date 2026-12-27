@@ -1942,3 +1942,28 @@ Rules written in notebook 04 (part 2) before running. Results:
   (`tests/results/injection_runs_after_fix.csv`), kept apart from the 150 runs before them.
 - Tests: `tests/test_cart_match.py` (10), S1c and S3 in `tests/test_scenarios.py` flipped
   (S3b careless now cannot pay), plus the other store still works after a block. 709 passed.
+
+## 2026-12-28: Step 10 plan agreed; 10.1 fraud-check log
+
+- Her choices for step 10: (1) a new fraud-check log, not rebuilt from the tool log;
+  (2) watchlist = the 5 most unusual eligible paid orders per day (at most 1 per card), plus
+  an "all unusual" view of every eligible paid order in B's top 3.5% compared with training
+  orders, so the reviewer can read them all (her addition). 3.5% is the fixed flag rate
+  from step 9.2, not a tuned line; (3) the dashboard runs only locally, without a login
+  (a stated limit).
+- 10.1: `agent_payments/check_log.py` writes `logs/fraud_checks.jsonl` (git-ignored, append
+  only), one line per `check_fraud_risk` call with outcome done / refused / unavailable /
+  blocked_store: the store's cart and total, exact score, the model's tier, rule hits, final
+  action, the reasons shown, the SHAP reasons, review and approval refs, the request fields
+  sent to the API (so B in 10.3 scores exactly what A saw) and the model fingerprint.
+- Why: flag rates need every check (allowed ones too); the review log has only held and
+  blocked orders, and the tool log cuts values to 200 characters.
+- The log never decides: a failed write is ignored (the decision is already in the guard
+  record and, for held orders, in the review log). Same as the tool log. Gemini's reply
+  is unchanged (the fields and fingerprint are not shown to it).
+- `check_fraud_risk` keeps its name, parameters and docstring (what Gemini sees); its body
+  moved to `_check_fraud_risk`, which fills a note the wrapper logs. The attack and reasons
+  runners point `CHECK_LOG_PATH` at each run's own folder, so test runs never reach the
+  real log. Small text fix: a refused check now says the store "changed the order" (it
+  also covers a changed cart since 7.7).
+- Tests: `tests/test_check_log.py` (9). 719 passed.

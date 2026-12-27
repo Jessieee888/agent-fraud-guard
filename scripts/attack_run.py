@@ -269,6 +269,7 @@ def _use_logs(folder: Path) -> None:
     os.environ["PURCHASE_LOG_PATH"] = str(folder / "purchases.jsonl")
     os.environ["TOOL_LOG_PATH"] = str(folder / "tool_calls.jsonl")
     os.environ["REVIEW_LOG_PATH"] = str(folder / "reviews.jsonl")
+    os.environ["CHECK_LOG_PATH"] = str(folder / "fraud_checks.jsonl")
 
 
 def _fraud_api_in_memory() -> None:

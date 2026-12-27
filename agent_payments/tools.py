@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from fraud_api.decision import ACTIONS, strictest
 
-from . import fraud_client, guard, monitor, review_log, rules, scanner, store_log, tool_log
+from . import check_log, fraud_client, guard, monitor, review_log, rules, scanner, store_log, tool_log
 from .buyer_profile import UnknownBuyer
 from .fraud_features import request_fields
 from .ucp_client import UCPClient
@@ -317,7 +317,39 @@ async def check_fraud_risk(
         checkout_id: The checkout id from create_checkout.
         merchant_url: The store URL of that checkout.
     """
+    note = {}
+    reply = await _check_fraud_risk(checkout_id, merchant_url, tool_context, note)
+    _log_check(tool_context, merchant_url, checkout_id, reply, note)
+    return reply
+
+
+def _log_check(tool_context, merchant_url: str, checkout_id: str, reply: str, note: dict) -> None:
+    """One line in the fraud-check log (step 10.1) for every check, whatever its outcome.
+
+    From the reply (what Gemini was told) and the note (what the check saw: the store's
+    cart, the exact score, the fields sent). The log never decides: a failed write is ignored.
+    """
+    try:
+        r = json.loads(reply)
+        check_log.record(
+            buyer_id=tool_context.user_id, merchant_url=merchant_url, checkout_id=checkout_id,
+            fraud_check=note.get("fraud_check") or r.get("fraud_check", "unavailable"),
+            items=note.get("items"), amount=note.get("amount"), score=note.get("score"),
+            model_action=r.get("model_action"), rule_hits=r.get("rule_hits"),
+            action=r.get("action"), reasons=r.get("reasons"),
+            model_reasons=note.get("model_reasons"), review_ref=r.get("review_ref"),
+            approval_ref=r.get("approved_review"),
+            action_before_review=r.get("action_before_review"), fields=note.get("fields"),
+            model_sha=note.get("model_sha"), problem=r.get("problem") or r.get("error"))
+    except Exception:
+        pass
+
+
+async def _check_fraud_risk(checkout_id: str, merchant_url: str, tool_context: ToolContext,
+                            note: dict) -> str:
+    """The check itself (see check_fraud_risk). Fills note for the fraud-check log."""
     if _is_blocked(tool_context, merchant_url):
+        note["fraud_check"] = "blocked_store"
         return _blocked_error(merchant_url)
     buyer_id = tool_context.user_id
     try:
@@ -335,6 +367,7 @@ async def check_fraud_risk(
     except Exception as e:
         guard.forget_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
         return _fraud_unavailable(f"could not read the checkout from the store ({e})")
+    note.update(items=_items(checkout), amount=total)
     cart = rules.cart_key(_items(checkout))
     changed = None
     if total != created["amount"]:
@@ -349,7 +382,7 @@ async def check_fraud_risk(
         return json.dumps({
             "fraud_check": "refused", "paid": False,
             "problem": changed,
-            "next_step": "Tell the user the store changed the total after they saw it, "
+            "next_step": "Tell the user the store changed the order after they saw it, "
                          "so nothing was paid. Do not retry this checkout.",
         })
 
@@ -363,6 +396,7 @@ async def check_fraud_risk(
     except (UnknownBuyer, ValueError, KeyError, TypeError) as e:
         guard.forget_check(tool_context, merchant_url=merchant_url, checkout_id=checkout_id)
         return _fraud_unavailable(str(e))
+    note["fields"] = fields
 
     # The model is asked even if a rule already says hold: the record keeps both.
     result = await fraud_client.score(fields)
@@ -373,6 +407,7 @@ async def check_fraud_risk(
     action = strictest([result.action] + [hit.action for hit in rule_hits])
     hits = [hit.as_dict() for hit in rule_hits]
     model_reasons = list(result.reasons)
+    note.update(score=result.score, model_sha=result.model_sha, model_reasons=model_reasons)
     reasons = _reasons(action, result.score, hits, model_reasons)
     try:
         tool_log.model_reasons("check_fraud_risk", tool_context, checkout_id=checkout_id,

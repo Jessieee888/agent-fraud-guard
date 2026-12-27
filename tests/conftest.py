@@ -32,6 +32,15 @@ def review_log_file(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def check_log_file(tmp_path, monkeypatch):
+    """Every test writes the fraud-check log to its own temporary file,
+    never to the real logs/fraud_checks.jsonl."""
+    path = tmp_path / "fraud_checks.jsonl"
+    monkeypatch.setenv("CHECK_LOG_PATH", str(path))
+    return path
+
+
+@pytest.fixture(autouse=True)
 def no_real_fraud_api(monkeypatch):
     """Tests never call the real fraud API on Render: its URL and key are
     removed unless a test sets its own (fake) ones."""
