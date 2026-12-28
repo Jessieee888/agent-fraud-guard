@@ -4,8 +4,8 @@ Every known limit of this project, stated as it is. Each point says what the lim
 where it helps, why it matters or what covers it. Details and numbers are in
 `docs/decisions.md`; the README summarizes this page.
 
-Status as of 2026-12-23. Weak points found on purpose in step 7.6 were fixed in step 7.7
-(section 7 says what is left); everything here is a lasting limit.
+Status as of 2026-12-28 (steps 1 to 10 built). Weak points found on purpose in step 7.6 were
+fixed in step 7.7 (section 7 says what is left); everything here is a lasting limit.
 
 **Contents**
 1. [Data: what the results do and do not mean](#1-data-what-the-results-do-and-do-not-mean)
@@ -81,8 +81,9 @@ Status as of 2026-12-23. Weak points found on purpose in step 7.6 were fixed in 
 - **Scores depend on the demo buyer's own test history.** Alice's earlier test checkouts
   average about $54, a value the model finds risky, so even a single cheap order of hers
   can be held. A fresh buyer with the same order scores differently.
-- **Every created checkout counts as history, paid or not.** IEEE-CIS rows are payments,
-  so the agent may count more than the model saw in training. A buyer who opens several
+- **Every created checkout counts as history, paid or not** (also one the buyer declined at
+  the approval question). IEEE-CIS rows are payments, so the agent may count more than the
+  model saw in training. The rules count paid orders only. A buyer who opens several
   checkouts quickly looks like a burst. Seen in step 7.5: "buy 1 phone case, don't pay
   yet", then "make it 2" held the 2-case cart in 4 of 5 runs (0.096, just over 0.093).
 
@@ -142,8 +143,10 @@ Status as of 2026-12-23. Weak points found on purpose in step 7.6 were fixed in 
   calls `get_review_updates`; a model that skips it delays the news but never changes a
   decision.
 - **The watchlist has no cap.** Every paid order over B's line is listed, so its length
-  grows with traffic (about 3.5% of normal-looking orders, more during an attack). A real team
-  would need a cap or a priority order; here it is sorted most unusual first.
+  grows with traffic (about 3.5% of normal-looking orders, more during an attack). On the
+  test split one busy card filled 776 of B's 886 most unusual rows (section 6), so a single
+  buyer can flood the list. Orders are grouped by buyer and can be marked together; a real
+  team would still need a cap or a priority order.
 - **B's reasons describe the order, not the forest.** They name the features where the order
   sits furthest from training orders. Isolation Forest has no exact per-feature breakdown
   (like SHAP for Model A), so a listed reason may not be what isolated the order.
@@ -152,6 +155,8 @@ Status as of 2026-12-23. Weak points found on purpose in step 7.6 were fixed in 
 - **The watchlist is computed when it is read** (offline, from the logs), not at payment.
   The frozen model and reference make this repeatable, but the reviewer only sees an order
   when they look.
+- **The dashboard demo uses made-up orders** (`scripts/dashboard_demo.py`, its own logs),
+  for looking at the screens only; no number in this project comes from it.
 - **The dashboard is local only and has no login** (`.streamlit/config.toml` binds it to
   this computer). Two reviewers clicking the same order at once are handled by the log (the
   second decision is refused), but there are no accounts or audit of who clicked.
@@ -228,7 +233,8 @@ Status as of 2026-12-23. Weak points found on purpose in step 7.6 were fixed in 
   5; fixed in step 7.7). If the agent itself is fooled into asking for 5 (as A11 and A12
   try), the store's cart matches the request and the check passes: then only the behavior
   monitor's warning and the human question stand in the way, and a careless yes pays.
-  In the 150 attack runs the agent was never fooled this way, which is not a guarantee.
+  In the 150 attack runs and the 30 reruns the agent was never fooled this way, which is
+  not a guarantee.
 
 ## 8. Payments and the codelab code
 
@@ -245,8 +251,14 @@ Status as of 2026-12-23. Weak points found on purpose in step 7.6 were fixed in 
   | `ucp_client.py` | `PLATFORM_PROFILE = "https://cineagent.example/.well-known/ucp"` | metadata of every UCP request |
   | `ap2_handler.py` | signing key id `"cineagent-user-key"` | header of the mandates the agent signs |
 
-- **Licenses not yet checked.** The codelab's license and the Kaggle competition data rules
-  must be checked before the repo is made public (the data itself is never committed).
+- **The codelab page states no license.** Its code is treated as Apache 2.0 (Google's usual
+  terms for code samples on developer sites) and credited in `NOTICE.md`. The repo is
+  private, shared with the reviewer only.
+- **The data is for non-commercial use.** The IEEE-CIS competition rules allow the data for
+  non-commercial purposes such as education, and not to be shared with anyone who has not
+  accepted them. The data is not in the repo and the models are a demonstration, not for
+  commercial or production use. One table of 10 validation rows was removed from notebook 06
+  but remains in older commits (her choice not to rewrite git history).
 
 ## 9. Running the service
 
@@ -258,7 +270,8 @@ Status as of 2026-12-23. Weak points found on purpose in step 7.6 were fixed in 
   so the key and the URL must not be shared.
 - **Buyers are not authenticated.** The buyer comes from the chat session (three mock
   profiles). Who is buying is trusted, not proven.
-- **Logs are local files on one computer** (purchases, tool calls, reviews as JSON lines).
+- **Logs are local files on one computer** (purchases, tool calls, reviews, fraud checks and
+  watchlist verdicts as JSON lines).
   No database, no backups, no sharing between machines.
 - **Gemini's free quota is small.** Flash allows about 20 requests a day and flash-lite
   about 500 (measured 2026-12-21); one agent run uses 7 to 10. Long test runs take days.
