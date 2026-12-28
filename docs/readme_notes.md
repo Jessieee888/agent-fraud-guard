@@ -76,9 +76,11 @@ on. Two versions were tested: B on every checkout, and B on first purchases only
   validation numbers were optimistic. It was still reported on test.
 
 **What B is used for instead: a reviewer watchlist (step 10).** B never stops a buyer. Paid
-checkouts that A let through and B finds most unusual go on a short daily list (at most one
-per card per day, skipping what the rules already hold), and a reviewer marks each one "looks
-like fraud" or "looks fine". The share called fraud measures B over time, and the verdicts
+orders that A allowed or confirmed (not held or blocked) go on a watchlist when B's score is
+at or above the line only 3.5% of training orders reach, with no top N and no cap per buyer
+(orders are grouped by buyer so a reviewer can mark a bot's orders together). A reviewer
+marks each one "fraud" or "fine", with B's reasons: the features furthest from normal, for
+example "Order amount: $3,000.00. Under 0.1% of training orders were this large or larger." The share called fraud measures B over time, and the verdicts
 become labels from a second source, independent of chargebacks. An unsupervised model still
 needs feedback to know whether it works.
 

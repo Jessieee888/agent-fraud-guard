@@ -21,13 +21,17 @@ was decided.
   "rules" if Model A said allow or confirm and a rule raised it. Only "model" flags say
   anything about Model A.
 
+Model B watchlist (step 10.3, agent_payments/watchlist.py): per day of the check, how
+many paid orders B looked at, how many passed its line, and of those the reviewer marked,
+the share marked fraud ("did B find fraud that A let through?").
+
 In this project the reviewer is the demo user, so these numbers show how the loop works,
 not how good the model is (Model A is judged on IEEE-CIS labels, docs/plan.md step 10).
 """
 
 from datetime import datetime, timezone
 
-from . import check_log, review_log
+from . import check_log, review_log, watchlist
 
 FLAG_ACTIONS = ("confirm", "hold", "block")
 ACTIONS = ("allow",) + FLAG_ACTIONS
@@ -137,3 +141,24 @@ def flag_precision(reviews: list[dict] | None = None, now: float | None = None) 
 def _sorted(days: dict) -> dict:
     order = sorted(k for k in days if k != ALL_DAYS) + ([ALL_DAYS] if ALL_DAYS in days else [])
     return {k: days[k] for k in order}
+
+
+def watch_summary(orders: list[dict] | None = None) -> dict[str, dict]:
+    """Per day (and ALL_DAYS): B's watchlist counts and the share marked fraud.
+
+    orders: watchlist.all_orders() output (default: built from the logs).
+    """
+    orders = watchlist.all_orders() if orders is None else orders
+    days: dict[str, dict] = {}
+    for order in orders:
+        for key in (order["day"], ALL_DAYS):
+            d = days.setdefault(key, {"scored": 0, "on_list": 0, "fraud": 0, "fine": 0,
+                                      "unmarked": 0})
+            d["scored"] += 1
+            if order["on_list"]:
+                d["on_list"] += 1
+                d[order.get("verdict") or "unmarked"] += 1
+    for d in days.values():
+        d["list_rate"] = _share(d["on_list"], d["scored"])
+        d["fraud_share"] = _share(d["fraud"], d["fraud"] + d["fine"])
+    return _sorted(days)

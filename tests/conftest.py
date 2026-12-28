@@ -41,6 +41,15 @@ def check_log_file(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def watch_log_file(tmp_path, monkeypatch):
+    """Every test writes watchlist verdicts to its own temporary file,
+    never to the real logs/watchlist.jsonl."""
+    path = tmp_path / "watchlist.jsonl"
+    monkeypatch.setenv("WATCH_LOG_PATH", str(path))
+    return path
+
+
+@pytest.fixture(autouse=True)
 def no_real_fraud_api(monkeypatch):
     """Tests never call the real fraud API on Render: its URL and key are
     removed unless a test sets its own (fake) ones."""

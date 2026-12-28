@@ -2003,3 +2003,34 @@ Rules written in notebook 04 (part 2) before running. Results:
   loop can learn: only flagged orders get a label. Both are in `docs/limitations.md`.
 - Tests: `tests/test_feedback.py` (15), including the plan's example (10 checks, 2 holds,
   1 rejected and 1 approved: flag rate 20%, precision 50%). 734 passed.
+
+## 2026-12-28: Step 10.3 Model B watchlist (plan changed)
+
+- Jesslyn changed the watchlist rule: not the top 5 per day with one per card, but **every**
+  paid order that Model A did not hold or block and whose B score is at or above a line. This
+  replaces choice (2) of the step 10 plan; the earlier "all unusual" view is now the list.
+- The line: the B score only 3.5% of B's train rows reach (0.5942). 3.5% is the fixed rate
+  from step 9.2, set before any watchlist result. Computed once by
+  `training/watch_reference.py` with the frozen model_b.joblib (not refit, labels not read),
+  saved with 0.1% percentile grids of B's score and 10 features in
+  `fraud_api/artifacts/model_b_reference.json` (185 kB, percentiles only, no rows). The
+  reference records B's fingerprint; a mismatch is refused.
+- Who B looks at: the last scored check of each checkout with final action allow or confirm,
+  paid (completed in the store log), not a re-order turned into allow by an approval. A rule
+  that raised an order to hold or block shows in the final action, so those are skipped too.
+  Unpaid orders are skipped (her choice with my default: no harm if never paid).
+- No cap per buyer: a bot with 10 orders over the line gives 10 rows, grouped under the buyer
+  in `review.py watch list`, and `watch mark` takes several refs at once (all or nothing).
+- B scores the 8 request fields saved in the check log, through the API's own feature code
+  (`ModelA.build_features`) and B's frozen spec, so B sees exactly what A saw (tested).
+- B reasons: for each B feature, the share of training orders as extreme or more (on the side
+  where the order is), smallest first, as a sentence with the raw value. On a first purchase
+  the three history features hold filled values, so they are left out. These describe the
+  order; they are not an exact breakdown of the forest's score (stated in limitations).
+- Verdicts fraud or fine go to `logs/watchlist.jsonl`, once per order, recorded only. The
+  feedback report adds per day: paid orders B saw, on list, list rate, fraud, fine, unmarked,
+  share fraud (= fraud / marked).
+- Sanity check on made-up fields: a $50 repeat order scores 0.396 (93% of training orders
+  score as high or higher), a $60 first purchase 0.519 (top 21%, so first purchases alone do
+  not fill the list), a $3,000 order 30 seconds after the previous one 0.725 (top 0.1%).
+- Tests: `tests/test_watchlist.py` (26). 760 passed.

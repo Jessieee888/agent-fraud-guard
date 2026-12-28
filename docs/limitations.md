@@ -141,7 +141,18 @@ Status as of 2026-12-23. Weak points found on purpose in step 7.6 were fixed in 
 - **News of a decision depends on the agent.** The buyer hears about it only when the agent
   calls `get_review_updates`; a model that skips it delays the news but never changes a
   decision.
-- **The dashboard and the Model B watchlist are not built yet** (step 10).
+- **The watchlist has no cap.** Every paid order over B's line is listed, so its length
+  grows with traffic (about 3.5% of normal-looking orders, more during an attack). A real team
+  would need a cap or a priority order; here it is sorted most unusual first.
+- **B's reasons describe the order, not the forest.** They name the features where the order
+  sits furthest from training orders. Isolation Forest has no exact per-feature breakdown
+  (like SHAP for Model A), so a listed reason may not be what isolated the order.
+- **A watchlist verdict is recorded only.** The order is already paid: marking it fraud does
+  not refund, contact the buyer or retrain anything.
+- **The watchlist is computed when it is read** (offline, from the logs), not at payment.
+  The frozen model and reference make this repeatable, but the reviewer only sees an order
+  when they look.
+- **The dashboard is not built yet** (step 10.4).
 
 ## 5. Explanations
 

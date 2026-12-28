@@ -6,10 +6,19 @@
     uv run python scripts/review.py approve r_1a2b3c4d --note "known customer"
     uv run python scripts/review.py reject  r_1a2b3c4d --note "card looks stolen"
 
+    uv run python scripts/review.py watch list                  # Model B watchlist (step 10.3)
+    uv run python scripts/review.py watch show w_1a2b3c4d
+    uv run python scripts/review.py watch mark w_1a2b3c4d w_5e6f7a8b fraud --note "same bot"
+    uv run python scripts/review.py watch mark w_1a2b3c4d fine
+
 Reads and appends to logs/reviews.jsonl (agent_payments/review_log.py). Holds can
 be decided right away; a block only after the buyer appealed. An approval lets
 the buyer re-order exactly the same items, quantities and total at the same store
 once within 24 hours. The note stays internal: the buyer never sees it.
+
+The watchlist (agent_payments/watchlist.py) lists paid orders that Model A allowed or
+confirmed and Model B finds unusual (at or above its top-3.5% line), grouped by buyer.
+A verdict there is recorded only: the order is already paid.
 """
 
 import argparse
@@ -19,7 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from agent_payments import review_log  # noqa: E402
+from agent_payments import review_log, watchlist  # noqa: E402
 from agent_payments.tools import STORE_NAMES  # noqa: E402
 
 
@@ -87,6 +96,60 @@ def cmd_decide(ref: str, decision: str, note: str) -> int:
     return 0
 
 
+def _watch_line(order: dict) -> str:
+    store = STORE_NAMES.get(order["merchant_url"], order["merchant_url"])
+    verdict = order["verdict"] or "unmarked"
+    return (f"{order['ref']}  {verdict:<9} B top {watchlist.percent(order['b_share']):<11}"
+            f"A {order['action']:<8}${order['amount'] / 100:,.2f} at {store}: {_items(order)}")
+
+
+def cmd_watch_list(show_all: bool) -> int:
+    orders = watchlist.watchlist()
+    if not show_all:
+        orders = [o for o in orders if o["verdict"] is None]
+    if not orders:
+        print("Nothing on the watchlist." if show_all else "Nothing on the watchlist to mark.")
+        return 0
+    by_buyer: dict[str, list] = {}
+    for order in orders:
+        by_buyer.setdefault(order["buyer_id"], []).append(order)
+    for buyer, group in by_buyer.items():
+        print(f"{buyer} ({len(group)} order{'s' if len(group) != 1 else ''})")
+        for order in group:
+            print(f"  {_watch_line(order)}")
+            print(f"      {order['reasons'][0]['text']}")
+    return 0
+
+
+def cmd_watch_show(ref: str) -> int:
+    order = next((o for o in watchlist.watchlist() if o["ref"] == ref), None)
+    if order is None:
+        print(f"No order {ref} on the watchlist.")
+        return 1
+    print(f"{_watch_line(order)}  (buyer {order['buyer_id']})")
+    print(f"  checked    {_when(order['ts_epoch'])}  checkout {order['checkout_id']}")
+    print(f"  Model A    {order['action']} (score {order['a_score']:.3f})")
+    print(f"  Model B    score {order['b_score']:.3f}: {watchlist.percent(order['b_share'])}"
+          f" of training orders scored this high or higher (line {watchlist.reference()['line']:.3f})")
+    print("  B reasons (furthest from normal first; a description, not how the forest decided):")
+    for reason in order["reasons"]:
+        print(f"    {reason['text']}")
+    if order["verdict"]:
+        print(f"  verdict    {order['verdict']} at {_when(order['marked_at'])}"
+              + (f": {order['note']}" if order["note"] else ""))
+    return 0
+
+
+def cmd_watch_mark(refs: list[str], verdict: str, note: str) -> int:
+    try:
+        marked = watchlist.mark(refs, verdict, note)
+    except watchlist.WatchRefused as e:
+        print(f"Refused: {e}")
+        return 1
+    print(f"Marked {verdict}: {', '.join(marked)}. Recorded only (the orders are already paid).")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Review held and appealed orders.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -98,8 +161,24 @@ def main(argv=None) -> int:
         p = sub.add_parser(name, help=f"{name} a pending hold or an appealed block")
         p.add_argument("ref")
         p.add_argument("--note", default="", help="internal note (never shown to the buyer)")
+    p_watch = sub.add_parser("watch", help="Model B watchlist of paid orders")
+    watch = p_watch.add_subparsers(dest="watch_command", required=True)
+    w_list = watch.add_parser("list", help="watchlist orders not marked yet")
+    w_list.add_argument("--all", action="store_true", help="marked ones too")
+    w_show = watch.add_parser("show", help="one watchlist order in full")
+    w_show.add_argument("ref")
+    w_mark = watch.add_parser("mark", help="mark one or more orders fraud or fine")
+    w_mark.add_argument("refs", nargs="+", metavar="ref")
+    w_mark.add_argument("verdict", choices=watchlist.VERDICTS)
+    w_mark.add_argument("--note", default="", help="internal note")
     args = parser.parse_args(argv)
     try:
+        if args.command == "watch":
+            if args.watch_command == "list":
+                return cmd_watch_list(args.all)
+            if args.watch_command == "show":
+                return cmd_watch_show(args.ref)
+            return cmd_watch_mark(args.refs, args.verdict, args.note)
         if args.command == "list":
             return cmd_list(args.all)
         if args.command == "show":
@@ -107,7 +186,7 @@ def main(argv=None) -> int:
         return cmd_decide(args.ref, "approved" if args.command == "approve" else "rejected",
                           args.note)
     except ValueError as e:      # a broken review log: say so, never guess
-        print(f"Cannot read the review log: {e}")
+        print(f"Cannot read the logs: {e}")
         return 2
 
 

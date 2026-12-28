@@ -1,8 +1,9 @@
-"""Flag rate and flag precision per day (step 10.2). Read only.
+"""Flag rate and flag precision per day (step 10.2) and the Model B watchlist (10.3). Read only.
 
     uv run python scripts/feedback_report.py
 
-Reads logs/fraud_checks.jsonl and logs/reviews.jsonl (agent_payments/feedback.py says
+Reads logs/fraud_checks.jsonl, logs/reviews.jsonl, logs/purchases.jsonl and
+logs/watchlist.jsonl (agent_payments/feedback.py says
 exactly what is counted). In this project the reviewer is the demo user, so the numbers
 show how the feedback loop works, not how good the model is.
 """
@@ -44,6 +45,16 @@ def precision_table(rows: dict) -> list[str]:
     return lines
 
 
+def watch_table(days: dict) -> list[str]:
+    lines = [f"{'day':<11}{'paid orders B saw':>18}{'on list':>9}{'list rate':>11}"
+             f"{'fraud':>7}{'fine':>6}{'unmarked':>10}{'share fraud':>13}"]
+    for day, d in days.items():
+        lines.append(f"{day:<11}{d['scored']:>18}{d['on_list']:>9}{_pct(d['list_rate']):>11}"
+                     f"{d['fraud']:>7}{d['fine']:>6}{d['unmarked']:>10}"
+                     f"{_pct(d['fraud_share']):>13}")
+    return lines
+
+
 def report() -> str:
     rates = feedback.flag_rates()
     precision = feedback.flag_precision()
@@ -54,6 +65,10 @@ def report() -> str:
     if precision["days"]:
         out += ["", "By source (model = Model A asked for hold or block; rules = a rule raised it)"]
         out += precision_table(precision["sources"])
+    watch = feedback.watch_summary()
+    out += ["", "Model B watchlist (paid orders A allowed or confirmed; on list = B score in "
+            "its top 3.5% line; share fraud = fraud / marked)"]
+    out += watch_table(watch) if watch else ["  No paid orders for B to look at yet."]
     out += ["", NOTE]
     return "\n".join(out)
 

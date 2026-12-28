@@ -78,7 +78,7 @@ Two dependency sets, kept separate: `pyproject.toml` (agent side, with groups `d
 - **Model B (unsupervised):** Isolation Forest on unlabeled rows (frozen in `fraud_api/artifacts/model_b.joblib`, not loaded by the API). Labels are used only for evaluation. No Keras autoencoder (TensorFlow does not fit Render's free tier; README next step).
 - **Metric:** headline numbers are precision and recall at the chosen operating threshold (business impact). PR-AUC computed as **average precision** is used to compare and shortlist models (random baseline = the fraud rate of the evaluated split, about 0.035 overall but it drifts), plus recall at precision 0.5, a score band table, confusion matrix and a cost metric. Also report PR-AUC on clean-ID rows (closest to the agent).
 - **Thresholds:** picked on validation by minimizing cost (assumption: missed fraud costs 1, wrongly blocked real buyer costs 0.1).
-- **Agent rollout:** Model A only. Model B was **not deployed**: it did not lower cost on validation (step 9.3) and was close to random on test (step 9.4). B's job is a reviewer watchlist in step 10 (per-card cap, skip rule-held checkouts; see `docs/decisions.md`).
+- **Agent rollout:** Model A only. Model B was **not deployed**: it did not lower cost on validation (step 9.3) and was close to random on test (step 9.4). B's job is a reviewer watchlist (step 10.3): paid orders A allowed or confirmed, at or above B's top-3.5% line, no cap; see `docs/decisions.md`.
 - **Explanations:** SHAP top contributing features for A, turned into readable sentences. Model B reasons are coarser (features furthest from normal): not built in step 9 (B not deployed, 9.5 skipped), built in step 10.3 for the reviewer watchlist. Gemini may rephrase reasons but must use **only** the reasons it is given.
 
 ## 7. Build order and status
@@ -138,7 +138,9 @@ Confirmed (run from the repo root):
 | Check a running API against the 5 local samples | `uv run python scripts/check_api.py --url <base URL>` (add `--wake-only` to time `/health`) |
 | Chat with the real agent (stores must be running) | `uv run python scripts/chat.py --buyer alice` (buyers: alice, bob, user; needs `GOOGLE_API_KEY`, `FRAUD_API_URL`, `FRAUD_API_KEY` in `agent_payments/.env`) |
 | Review held and appealed orders (a person, not the agent) | `uv run python scripts/review.py list` (also `list --all`, `show <ref>`, `approve <ref> --note "..."`, `reject <ref> --note "..."`) |
-| Flag rate and flag precision per day (step 10.2, read only) | `uv run python scripts/feedback_report.py` |
+| Flag rate and flag precision per day, plus the Model B watchlist numbers (read only) | `uv run python scripts/feedback_report.py` |
+| Model B watchlist of paid orders (a person, not the agent) | `uv run python scripts/review.py watch list` (also `list --all`, `show <ref>`, `mark <ref> [<ref>...] fraud\|fine --note "..."`) |
+| Rebuild the watchlist reference (only if Model B changes; needs the IEEE-CIS data) | `uv run python -m training.watch_reference` |
 | Run the prompt-injection attacks against the real agent (step 7.5) | `uv run python scripts/attack_run.py` (needs `GOOGLE_API_KEY` in `agent_payments/.env`; stores and fraud model run in memory; resumable; also `--only A01,U03`, `--runs 5`, `--rpm 12`, `--summary`, `--out FILE` for another results file, used for the 7.7 rerun) |
 | Check that Gemini explains fraud checks with only the given reasons (step 8.4) | `uv run python scripts/reasons_check.py` (needs `GOOGLE_API_KEY`; Gemini flash by default, `--model` to change; stores and API answers in memory; resumable; also `--only hold_reasons`, `--runs 2`, `--summary`) |
 
