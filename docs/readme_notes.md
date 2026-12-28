@@ -1,5 +1,8 @@
 # README draft notes (merged into the README in step 11)
 
+**Merged into `README.md` on 2026-12-28 (step 11.3).** Kept as the longer version of
+those sections; the README is the one to update.
+
 Ready-to-paste sections, written as each step finishes. Numbers describe the IEEE-CIS
 dataset, not the mock store. Sources: `tests/results/test_results.json`,
 `notebooks/07_test_evaluation.ipynb`, `docs/decisions.md`.
