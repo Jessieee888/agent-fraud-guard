@@ -1,0 +1,8 @@
+# Reviewer dashboard (step 10.4): this computer only, and no usage statistics sent out.
+# Read by `uv run streamlit run dashboard/app.py` when run from the repo root.
+[server]
+address = "localhost"
+port = 8501
+
+[browser]
+gatherUsageStats = false

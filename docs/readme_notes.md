@@ -84,6 +84,28 @@ example "Order amount: $3,000.00. Under 0.1% of training orders were this large 
 become labels from a second source, independent of chargebacks. An unsupervised model still
 needs feedback to know whether it works.
 
+## Feedback loop and reviewer dashboard (step 10)
+
+Every fraud check is logged (`logs/fraud_checks.jsonl`): score, Model A's tier, rule hits,
+final action, reasons and the exact fields sent to the API. A person (never the agent)
+reviews in `scripts/review.py` or the dashboard (`uv run streamlit run dashboard/app.py`,
+this computer only):
+
+- **Fraud checks:** every checked order, counts per tier, filters, and a detail view with
+  the reasons shown to the buyer and Model A's SHAP reasons.
+- **Review queue:** approve or reject held orders and appealed blocks.
+- **Watchlist:** paid orders Model B finds unusual (above), marked fraud or fine.
+- **Feedback:** per day, flag rate (share of orders confirmed, held or blocked), flag
+  precision (share of decided holds the reviewer rejected) and the watchlist's share marked
+  fraud. Also in `scripts/feedback_report.py`.
+
+**What the loop can and cannot learn.** Reviewers only label flagged orders, so precision
+can be measured but recall cannot: fraud Model A allowed never reaches a reviewer, unless the
+B watchlist happens to list it. Nothing is retrained from the feedback here, because the
+reviewer is the demo user and their clicks are not real labels. In a real shop the order
+would be: adjust thresholds first, turn reviewer notes into rules, and retrain Model A only
+with chargebacks added as late labels for allowed orders.
+
 ## Prompt injection and attacks (step 7)
 
 The agent reads text written by stores (product descriptions), and a store can hide

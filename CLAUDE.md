@@ -94,7 +94,7 @@ Update the checkboxes as steps finish. Do one step per session.
 - [x] 7. Prompt-injection defenses and attack scenarios (150 real runs, scripted scenarios, cart and signature fixes, 30-run rerun after the fixes)
 - [x] 8. Explanations (SHAP, then Gemini wording)
 - [x] 9. Model B, comparison on the test set, combination rule (B not deployed; test split used once, results in `tests/results/test_results.json`)
-- [ ] 10. Streamlit dashboard
+- [x] 10. Feedback loop and Streamlit dashboard (fraud-check log, flag rate and precision report, Model B watchlist, reviewer dashboard)
 - [ ] 11. README, test log, limitations, demo recording, buffer
 
 Cut line if time runs short: steps 1 to 6, 8 and 11 are required, plus the rules layer (step 6) and the feedback loop (step 10, required even without Streamlit). Cut first: anomaly score as a Model A feature, then the second anomaly method, then the autoencoder, then Model B, then Streamlit. Always keep fail-closed, the code-level guard, the rules layer, the feedback loop and the PR-AUC evaluation. Graph methods are a README next step only (see `docs/plan.md` section 8).
@@ -140,6 +140,7 @@ Confirmed (run from the repo root):
 | Review held and appealed orders (a person, not the agent) | `uv run python scripts/review.py list` (also `list --all`, `show <ref>`, `approve <ref> --note "..."`, `reject <ref> --note "..."`) |
 | Flag rate and flag precision per day, plus the Model B watchlist numbers (read only) | `uv run python scripts/feedback_report.py` |
 | Model B watchlist of paid orders (a person, not the agent) | `uv run python scripts/review.py watch list` (also `list --all`, `show <ref>`, `mark <ref> [<ref>...] fraud\|fine --note "..."`) |
+| Reviewer dashboard (this computer only, port 8501) | `uv run streamlit run dashboard/app.py` (settings in `.streamlit/config.toml`: localhost only, no usage statistics) |
 | Rebuild the watchlist reference (only if Model B changes; needs the IEEE-CIS data) | `uv run python -m training.watch_reference` |
 | Run the prompt-injection attacks against the real agent (step 7.5) | `uv run python scripts/attack_run.py` (needs `GOOGLE_API_KEY` in `agent_payments/.env`; stores and fraud model run in memory; resumable; also `--only A01,U03`, `--runs 5`, `--rpm 12`, `--summary`, `--out FILE` for another results file, used for the 7.7 rerun) |
 | Check that Gemini explains fraud checks with only the given reasons (step 8.4) | `uv run python scripts/reasons_check.py` (needs `GOOGLE_API_KEY`; Gemini flash by default, `--model` to change; stores and API answers in memory; resumable; also `--only hold_reasons`, `--runs 2`, `--summary`) |

@@ -2034,3 +2034,23 @@ Rules written in notebook 04 (part 2) before running. Results:
   score as high or higher), a $60 first purchase 0.519 (top 21%, so first purchases alone do
   not fill the list), a $3,000 order 30 seconds after the previous one 0.725 (top 0.1%).
 - Tests: `tests/test_watchlist.py` (26). 760 passed.
+
+## 2026-12-28: Step 10.4 reviewer dashboard (step 10 done)
+
+- Reviewer only (Jesslyn agreed): the buyer's side is the agent chat, which already shows
+  reasons, appeals and decision news. A buyer "my orders" page is not built.
+- `dashboard/app.py` (Streamlit), four tabs: fraud checks (counts per tier, filters by
+  action, buyer and store, detail view), review queue (approve or reject with an internal
+  note), watchlist (fraud or fine), feedback (the 10.2 and 10.3 numbers, plus a line chart
+  once there are two days). `dashboard/data.py` holds the table logic.
+- Nothing is kept in the dashboard: every refresh reads the logs, and buttons call the same
+  functions as the review script (`review_log.decide`, `watchlist.mark`), so restarting loses
+  nothing and a double click is refused by the log. A broken log shows an error, never an
+  empty page.
+- Found while checking it starts: Streamlit listens on every network address and sends usage
+  statistics by default. `.streamlit/config.toml` sets `address = "localhost"` and
+  `gatherUsageStats = false`; checked that it then listens on 127.0.0.1:8501 only.
+- Tests: `tests/test_dashboard.py` (10, Streamlit AppTest, no browser) on 20 known checkouts
+  (12 allow, 3 confirm, 3 hold, 1 block, 1 unavailable): counts, filters, detail, approve and
+  reject, block only after appeal, watchlist mark, feedback numbers (flag rate 7 of 19 = 37%),
+  restart, empty and broken logs.

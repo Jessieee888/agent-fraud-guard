@@ -123,7 +123,7 @@ Status as of 2026-12-23. Weak points found on purpose in step 7.6 were fixed in 
 
 - **The reviewer is the demo user,** not an independent team, so review numbers show how
   the loop works, not how good the model is.
-- **No reviewer login.** Anyone who can run `scripts/review.py` on this computer can
+- **No reviewer login.** Anyone who can run `scripts/review.py` or open the dashboard on this computer can
   approve. Production would need staff accounts and an audit trail.
 - **An approval matches a cart, not a person.** It lets that buyer re-order that exact cart
   (store, items, quantities, total) once within 24 hours. The 24 hours is an assumption.
@@ -152,7 +152,9 @@ Status as of 2026-12-23. Weak points found on purpose in step 7.6 were fixed in 
 - **The watchlist is computed when it is read** (offline, from the logs), not at payment.
   The frozen model and reference make this repeatable, but the reviewer only sees an order
   when they look.
-- **The dashboard is not built yet** (step 10.4).
+- **The dashboard is local only and has no login** (`.streamlit/config.toml` binds it to
+  this computer). Two reviewers clicking the same order at once are handled by the log (the
+  second decision is refused), but there are no accounts or audit of who clicked.
 
 ## 5. Explanations
 
