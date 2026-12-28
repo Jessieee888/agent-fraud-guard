@@ -251,7 +251,7 @@ async def create_checkout(
         merchant_url: The store URL, for example "http://localhost:8081".
         items: The cart, for example
             [{"variant_id": "headphones_black", "quantity": 1},
-             {"variant_id": "mug_white", "quantity": 2}].
+             {"variant_id": "tshirt_m", "quantity": 2}].
             Use exact variant ids, not product ids, each variant once, with the
             quantity the user asked for.
     """

@@ -2134,3 +2134,6 @@ Rules written in notebook 04 (part 2) before running. Results:
   `uvicorn fraud_api.main:app --host 0.0.0.0 --port $PORT`, environment `FRAUD_API_KEY` and
   `PYTHON_VERSION` = 3.12.10.
 - Left for Jesslyn: the part that needs her keys (a real chat purchase from a fresh clone).
+- Small fix: the `create_checkout` docstring (sent to Gemini as the tool description) gave
+  `mug_white` as an example cart line; no store sells a mug. Now `tshirt_m` (Harbor Goods).
+  Harmless before (the store refuses unknown items), but an example the model could copy.
