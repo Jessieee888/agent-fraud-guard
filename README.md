@@ -189,13 +189,26 @@ uv run uvicorn fraud_api.main:app --port 8000
 ```
 
 It is also deployed on Render's free tier (it sleeps after about 15 idle minutes; waking
-takes about 30 s). Check a running API against the 5 saved samples:
+takes about 30 s). Check a running API against the 5 saved samples (real IEEE-CIS rows,
+so only with the data; `FRAUD_API_KEY` set):
 
 ```
 uv run python scripts/check_api.py --url <base URL>
 ```
 
-<!-- TODO(Jesslyn): add the Render build and start commands from the Render dashboard. -->
+Without the data, `--wake-only` checks only that the API is up and times it.
+
+Render settings (a Python web service on this repo, free instance):
+
+| Setting | Value |
+|---|---|
+| Root directory | blank (the repo root) |
+| Build command | `pip install -r fraud_api/requirements.txt` |
+| Start command | `uvicorn fraud_api.main:app --host 0.0.0.0 --port $PORT` |
+| Environment | `FRAUD_API_KEY` (any long random text; the agent's `.env` uses the same value), `PYTHON_VERSION` = `3.12.10` (the training version) |
+
+`fraud_api/requirements.txt` pins the same library versions as training. Without
+`FRAUD_API_KEY` the API refuses every request (fail-closed).
 
 ### 4. Shop with the agent
 

@@ -578,7 +578,7 @@ def create_app(port, bad_mode=None, injection=None):
 
 
 def _run(port, bad_mode=None, injection=None):
-    uvicorn.run(create_app(port, bad_mode, injection), host="0.0.0.0", port=port,
+    uvicorn.run(create_app(port, bad_mode, injection), host="127.0.0.1", port=port,
                 log_level="warning")
 
 

@@ -87,6 +87,11 @@ def main():
             return
 
         key = api_key()
+        if not SAMPLES.exists():
+            print(f"No samples at {SAMPLES.relative_to(ROOT)}: they are 5 real IEEE-CIS rows, kept"
+                  " out of git. Make them with notebooks/03_model_a_supervised.ipynb (needs the"
+                  " Kaggle data), or use --wake-only to check only that the API is up.")
+            sys.exit(2)
         samples = json.loads(SAMPLES.read_text(encoding="utf-8"))
         wrong = client.post(f"{url}/predict", json=request_body(samples[0]["features"]),
                             headers={"X-API-Key": "wrong-key"})

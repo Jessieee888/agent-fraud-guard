@@ -2115,3 +2115,22 @@ Rules written in notebook 04 (part 2) before running. Results:
   force-push). Risk accepted: a collaborator on the private repo can still open the
   10-row table in those commits.
 - `.claude/settings.local.json` is tracked; it holds only permission rules (no keys).
+
+## 2026-12-28: Fresh-clone test (step 11.4, my part)
+
+- Cloned the repo into an empty folder (no `data/`, `.env`, `logs/` or `.venv`) and followed
+  the README: `uv sync --all-groups` worked; `uv run pytest`: 765 passed, 5 skipped (exactly
+  the tests that need the IEEE-CIS data or the 5 real samples). The stores, the API (with a
+  test key; `/predict` scored with model fingerprint `1bc8657b834a`, so the byte-exact model
+  file survives a clone) and the dashboard all started.
+- Found and fixed: `scripts/check_api.py` crashed with a traceback when the 5 real samples
+  are absent (any fresh clone). It now says where they come from and points to
+  `--wake-only`; the README says the full check needs the data.
+- Found and fixed: the mock stores listened on every network address (`0.0.0.0`, from the
+  codelab), so other devices on the same network could reach them. Now `127.0.0.1`, like
+  the dashboard; the agent calls them at `localhost`, checked.
+- Render settings recorded in the README (from Jesslyn's dashboard): root blank, build
+  `pip install -r fraud_api/requirements.txt`, start
+  `uvicorn fraud_api.main:app --host 0.0.0.0 --port $PORT`, environment `FRAUD_API_KEY` and
+  `PYTHON_VERSION` = 3.12.10.
+- Left for Jesslyn: the part that needs her keys (a real chat purchase from a fresh clone).
