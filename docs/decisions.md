@@ -2062,9 +2062,10 @@ Rules written in notebook 04 (part 2) before running. Results:
   (about 500 requests a day on flash-lite, 7 to 10 per purchase), her key paying for every
   visitor, and injection defenses tested on a finite set. Not in `docs/plan.md` yet.
 - Repo: private on GitHub, Scott invited (her choice).
-- Codelab: <https://codelabs.developers.google.com/next26/adk-agent-commerce>. The site footer
-  puts page content under CC BY 4.0 and code samples under Apache 2.0 (read through a
-  fetched summary; Jesslyn to confirm on the page). The codelab has no sample repo: its code
+- Codelab: <https://codelabs.developers.google.com/next26/adk-agent-commerce>. Jesslyn checked
+  the page: it shows no license (no footer). Google's developer sites normally use CC BY 4.0
+  for content and Apache 2.0 for code samples, so the code is treated as Apache 2.0 and
+  credited to Google; NOTICE.md says the page itself states no license. The codelab has no sample repo: its code
   is copied from the page. `NOTICE.md` credits it and lists which files came from it,
   unchanged (`ucp_client.py`, `ap2_handler.py`) or changed (`agent.py`, `tools.py`,
   `merchants.py`); the changed ones now say so in their first docstring (Apache 2.0, 4(b)).
@@ -2072,9 +2073,17 @@ Rules written in notebook 04 (part 2) before running. Results:
   AP2 SDK and `ucp-sdk` 0.5.0 declare Apache 2.0 in their package metadata.
 - No license is chosen for the project's own code (private repo: all rights stay with
   Jesslyn). Decide if it ever goes public.
-- Kaggle: the competition rules page needs a login, so it was not read here; Jesslyn reads
-  it. Checked in the repo: no data file is tracked; tests use made-up rows and read the 5
+- Kaggle: Jesslyn pasted the rules. 7A: data "for non-commercial purposes only, including ...
+  academic research and education". 7B: do not "publish, redistribute or otherwise provide or
+  make available the Competition Data to any party not participating in the Competition".
+  Section 8 (code sharing) applied during the competition period (ended 2019-10-03).
+  Consequences: the data stays out of the repo; NOTICE.md states the models are a
+  demonstration, not for commercial or production use; the 10-row table below is removed
+  (Scott has not accepted the rules). Checked in the repo: no data file is tracked; tests use made-up rows and read the 5
   real samples only from `data/` (git-ignored, tests skip without it); notebook outputs are
   counts and rates, except one table of 10 validation rows (amount, counts, label) in
-  notebook 06, cell 10.
+  notebook 06, cell 10. Removed 2026-12-28: the cell keeps the check and prints only its
+  result ("every reason matches its checkout: True", unchanged). The table is still in 9
+  past commits (since c38fdc3); a scan of every past notebook version found no other row
+  tables (some early versions were empty files).
 - `.claude/settings.local.json` is tracked; it holds only permission rules (no keys).
