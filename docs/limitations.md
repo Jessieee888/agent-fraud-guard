@@ -131,6 +131,13 @@ Status as of 2026-12-23. Weak points found on purpose in step 7.6 were fixed in 
   any other order (fail-closed), even though a person approved it.
 - **Unappealed blocks are never reviewed.** They count as "undecided"; flag precision is
   computed only from decided reviews.
+- **The loop only labels flagged orders.** Reviewers see holds (and appealed blocks), so
+  flag precision can be measured but recall cannot: fraud that Model A allowed never
+  reaches a reviewer. A real shop would add chargebacks as late labels for allowed orders.
+- **Nothing retrains from the feedback.** The numbers are reported, not fed back into
+  Model A, its thresholds or the rules (the demo user's clicks are not real labels, and
+  training on them would break the real-data rule). How it could be done is a README
+  next step.
 - **News of a decision depends on the agent.** The buyer hears about it only when the agent
   calls `get_review_updates`; a model that skips it delays the news but never changes a
   decision.

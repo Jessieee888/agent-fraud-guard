@@ -1978,3 +1978,28 @@ Rules written in notebook 04 (part 2) before running. Results:
 - What it shows: the fixes broke nothing in real use (same picture as the 150 runs). What
   it does not show: that the fixes work, because no attack text makes the store change a
   cart; that is shown by the scripted tests (`tests/test_cart_match.py`, S1c and S3).
+
+## 2026-12-28: Step 10.2 flag rate and flag precision
+
+- `agent_payments/feedback.py` computes, per UTC day and in total, from the fraud-check log
+  and the review log (reads only); `scripts/feedback_report.py` prints it.
+- Flag rate = scored checkouts whose final action was confirm, hold or block, divided by all
+  scored checkouts; also per tier. Choices not in the plan:
+  - One checkout counts once, with its last scored check (re-checks would double-count).
+  - Refused, unavailable and blocked-store checks are "not scored", counted apart.
+  - A re-order a reviewer's approval turned into allow is counted apart ("re-orders"): the
+    same order was already counted when it was held.
+  - Final action, not the model's tier, because that is what the buyer met; the model's own
+    split shows in the precision table by source.
+- Flag precision = rejected / (rejected + approved) holds, grouped by the day of the hold
+  (a decision days later still counts for the day the flag was made). Pending holds are
+  counted, never guessed. Used or expired approvals count as approved.
+- Blocks are reported apart (appealed and decided, upheld share, never appealed): they are
+  decided only on appeal, so they are not a fair sample.
+- Source: "model" when Model A's own action was hold or block, "rules" when a rule raised
+  allow or confirm. Only model flags say anything about Model A.
+- Nothing is fed back into Model A, its thresholds or the rules: the reviewer is the demo
+  user, so the labels are not real (real-data rule). Selection bias also limits what the
+  loop can learn: only flagged orders get a label. Both are in `docs/limitations.md`.
+- Tests: `tests/test_feedback.py` (15), including the plan's example (10 checks, 2 holds,
+  1 rejected and 1 approved: flag rate 20%, precision 50%). 734 passed.
