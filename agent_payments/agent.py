@@ -1,4 +1,7 @@
-"""ShopAgent: online shopping agent using UCP and AP2."""
+"""ShopAgent: online shopping agent using UCP and AP2.
+
+Based on Google's codelab "Secure Agent Commerce with AP2 and UCP" (Apache License 2.0,
+see NOTICE.md); changed for this project as described there and in docs/decisions.md."""
 
 import os
 

@@ -1,5 +1,8 @@
 """Agent tools: each one wraps a UCP or AP2 operation.
 
+Based on Google's codelab "Secure Agent Commerce with AP2 and UCP" (Apache License 2.0,
+see NOTICE.md); changed for this project as described there and in docs/decisions.md.
+
 ADK sends each tool's name, parameters and docstring to Gemini as the tool
 description, so the docstrings below are part of the agent's behavior.
 """

@@ -2054,3 +2054,27 @@ Rules written in notebook 04 (part 2) before running. Results:
   (12 allow, 3 confirm, 3 hold, 1 block, 1 unavailable): counts, filters, detail, approve and
   reject, block only after appeal, watchlist mark, feedback numbers (flag rate 7 of 19 = 37%),
   restart, empty and broken logs.
+
+## 2026-12-28: Step 11 order, repo visibility, credits (step 11.1)
+
+- Order agreed: step 11 first, then a demo website for buyers, only for Scott and his team
+  (access code, daily purchase cap, free hosting), not public. Why: Gemini's free quota
+  (about 500 requests a day on flash-lite, 7 to 10 per purchase), her key paying for every
+  visitor, and injection defenses tested on a finite set. Not in `docs/plan.md` yet.
+- Repo: private on GitHub, Scott invited (her choice).
+- Codelab: <https://codelabs.developers.google.com/next26/adk-agent-commerce>. The site footer
+  puts page content under CC BY 4.0 and code samples under Apache 2.0 (read through a
+  fetched summary; Jesslyn to confirm on the page). The codelab has no sample repo: its code
+  is copied from the page. `NOTICE.md` credits it and lists which files came from it,
+  unchanged (`ucp_client.py`, `ap2_handler.py`) or changed (`agent.py`, `tools.py`,
+  `merchants.py`); the changed ones now say so in their first docstring (Apache 2.0, 4(b)).
+  The license text is in `licenses/Apache-2.0.txt` (copied from the installed AP2 package).
+  AP2 SDK and `ucp-sdk` 0.5.0 declare Apache 2.0 in their package metadata.
+- No license is chosen for the project's own code (private repo: all rights stay with
+  Jesslyn). Decide if it ever goes public.
+- Kaggle: the competition rules page needs a login, so it was not read here; Jesslyn reads
+  it. Checked in the repo: no data file is tracked; tests use made-up rows and read the 5
+  real samples only from `data/` (git-ignored, tests skip without it); notebook outputs are
+  counts and rates, except one table of 10 validation rows (amount, counts, label) in
+  notebook 06, cell 10.
+- `.claude/settings.local.json` is tracked; it holds only permission rules (no keys).

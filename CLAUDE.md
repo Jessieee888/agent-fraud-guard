@@ -60,10 +60,11 @@ Decision actions: **allow**, **ask confirmation**, **hold for review**, **block*
 | `agent_payments/buyer_profile.py` | Mock buyer profile: card network, card type, email domain (no card numbers or full emails) |
 | `agent_payments/merchants.py` | Mock e-commerce store(s), including a switchable "bad merchant" mode |
 | `training/` | Shared training code: features, split, evaluation, explanations |
-| `notebooks/` | One notebook per stage, 01 to 07 (07 = the one-time test evaluation) |
+| `notebooks/` | One notebook per stage, 01 to 07 (07 = the one-time test evaluation), plus 08 to 10 (Model B explorations after the test run, validation only) |
 | `fraud_api/` | FastAPI service deployed on Render, with `artifacts/` (models, thresholds, metrics) committed |
 | `dashboard/` | Streamlit page listing flagged transactions with reasons |
 | `tests/` | Tests per feature, attack texts, `results/test_log.csv` |
+| `NOTICE.md`, `licenses/` | Credits: codelab (Apache 2.0), libraries, IEEE-CIS data (not included) |
 | `docs/` | `plan.md`, `decisions.md`, `limitations.md`, `readme_notes.md` (README draft sections for step 11) |
 | `data/`, `logs/` | Local only, git-ignored |
 
@@ -119,7 +120,7 @@ Cut line if time runs short: steps 1 to 6, 8 and 11 are required, plus the rules
 - Card network, card type and email domain in the demo come from mock buyer profiles that we set, so the model's reaction to them is staged. The AP2 payment itself is the codelab's "Demo card", not linked to the profile.
 - Email domain can penalize privacy-minded real buyers (for example, private email providers); its gain is mostly on rows with incomplete card data.
 - Render free tier sleeps after about 15 minutes idle (measured wake-up 28 to 37 s). Wake it before demos.
-- UCP client and AP2 handler come from Google's codelab. Credit it and check its license before making the repo public.
+- UCP client and AP2 handler come from Google's codelab (code samples Apache 2.0); credited in `NOTICE.md`. The repo stays **private**, with Scott invited.
 
 ## 10. Commands
 
