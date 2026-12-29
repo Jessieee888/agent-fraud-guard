@@ -2253,5 +2253,11 @@ Rules written in notebook 04 (part 2) before running. Results:
 - Tested: 13 tests (engine with a scripted fake model and the real fraud API app in
   memory: pay after yes, no pay after no, buyer from the session, no profile never paid;
   profiles; review news; the page through AppTest: profile, chat, approve, appeal). Full
-  suite 823 passed. Not yet run with real Gemini: Jesslyn runs that (her keys).
+  suite 823 passed.
+- Real run by Jesslyn (2026-12-29, local, real Gemini flash-lite and Render): one 250 g
+  coffee as `maya`, fraud check allow (0.023), Approve, paid. Found: the payment question
+  vanished from the chat once answered; now the question and the answer (Approved
+  payment or Rejected) stay in the history (tested). Seen again: flash-lite first asks
+  "would you like to complete this purchase?" in text, then the real question with the
+  buttons appears; only the button can pay, so a typed "yes" alone never pays.
 

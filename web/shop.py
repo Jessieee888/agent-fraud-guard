@@ -179,9 +179,12 @@ def chat_section(login: auth.Login) -> None:
                "\"buy one 250 g coffee from Harbor Goods\".")
 
     for entry in st.session_state["history"]:
-        with st.chat_message("user" if entry["role"] == "user" else "assistant"):
+        with st.chat_message("assistant" if entry["role"] == "agent" else "user"):
             if entry["role"] == "user":
                 st.markdown(entry["text"])
+            elif entry["role"] == "answer":
+                st.caption(entry["question"])
+                st.markdown("✅ **Approved payment**" if entry["approved"] else "❌ **Rejected**")
             else:
                 show_steps(entry["steps"])
                 if entry.get("error"):
@@ -202,6 +205,8 @@ def chat_section(login: auth.Login) -> None:
         if choice is not None:
             auth.require_role(login, "buyer")
             answers.append(choice)
+            st.session_state["history"].append(
+                {"role": "answer", "question": question.question, "approved": choice})
             if len(answers) == len(pending):
                 _run_turn(login, lambda: engine().answer(login.username, sid, pending, answers))
             st.rerun()

@@ -220,6 +220,8 @@ def test_page_buys_after_approve(page):
     assert not page.exception
     assert events("maya") == ["checkout_created", "completed"]
     assert any("All done." in m.value for m in page.markdown)
+    assert any("Approved payment" in m.value for m in page.markdown)   # the answer stays
+    assert any("$16.18" in c.value for c in page.caption)              # with its question
 
 
 def test_page_shows_review_news_and_appeals(page):
