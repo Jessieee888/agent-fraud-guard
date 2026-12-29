@@ -236,3 +236,39 @@ def test_page_shows_review_news_and_appeals(page):
     page.run()
     assert review_log.get(ref)["status"] == "appealed"
     assert any("Appeal sent" in s.value for s in page.success)
+
+
+class Busy(Exception):
+    code = 503
+
+
+def test_failed_answer_turn_does_not_break_the_page(page, monkeypatch):
+    """Gemini fails right after Approve (seen live: 503 high demand): the page must not
+    keep waiting for an answer, and nothing is paid."""
+    page.selectbox(key="profile_choice").select("Visa debit, gmail.com")
+    page.button(key="profile_save").click()
+    page.run()
+    page.chat_input(key="chat_text").set_value("buy one 250 g coffee from Harbor Goods")
+    page.run()
+
+    def busy(*args, **kwargs):
+        raise Busy("503 UNAVAILABLE")
+    monkeypatch.setattr(shop.ENGINE, "answer", busy)
+    next(b for b in page.button if b.label == "Approve payment").click()
+    page.run()
+    assert not page.exception
+    assert any("Gemini is busy" in e.value and "Nothing was paid" in e.value for e in page.error)
+    assert page.session_state["pending"] == []
+    assert not page.chat_input(key="chat_text").disabled
+    assert "completed" not in events("maya")
+
+
+@pytest.mark.parametrize("error, words", [
+    (Busy(), "Gemini is busy"),
+    (type("Quota", (Exception,), {"code": 429})(), "quota is used up"),
+    (TimeoutError(), "took too long"),
+    (ValueError("x"), "could not answer (ValueError)"),
+])
+def test_failure_text(error, words):
+    text = shop.failure_text(error)
+    assert words in text and "Nothing was paid" in text

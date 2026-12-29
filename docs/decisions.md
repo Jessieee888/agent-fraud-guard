@@ -2306,5 +2306,25 @@ Rules written in notebook 04 (part 2) before running. Results:
 - Reset demo: behind a checkbox, deletes the website's 5 log files only. Today's message
   and order counts stay in memory, so a reset cannot get around the limits.
 - Roles in code: a buyer login cannot open the page, approve, reject or reset (tested).
-- Tested: 9 tests. Full suite 846 passed.
+- Download logs (Jesslyn asked): a button on the reviewer page gives the website's log
+  files as one zip, so they can be kept before the website sleeps and opened in the local
+  dashboard (which also has the Model B watchlist). Only the reviewer gets it (tested);
+  anyone with the reviewer password can download every website order, all made-up data.
+- Tested: 10 tests. Full suite 846 passed before the download button.
+
+## 2026-12-29: Website bug found in a real run: a failed turn after Approve
+
+- Jesslyn's local run: a coffee at Lantern ($17.26), fraud check allow (0.022), payment
+  question asked; after her answer Gemini returned 503 UNAVAILABLE ("this model is
+  currently experiencing high demand"), on Google's side. Nothing was paid (no
+  `completed` row).
+- Bug in `web/shop.py`: after a failed turn the page kept the payment question open with
+  all its answers already used, so the next screen failed (index out of range). Fixed:
+  after any failed turn the open question is dropped, and the buyer is told why in plain
+  words (503: Gemini busy, try in a minute; 429: free quota used up; timeout; other) and
+  that nothing was paid; asking again to pay brings a new question. Tested with a fake
+  503 after Approve, plus the four messages.
+- A 503 is not covered by the daily limits: it is Google's capacity, not our quota. The
+  demo can hit it at any time; plan B for the call stays the terminal demo and
+  `scripts/dashboard_demo.py`.
 

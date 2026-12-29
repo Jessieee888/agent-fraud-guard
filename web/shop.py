@@ -152,16 +152,37 @@ def _session(login: auth.Login) -> str:
     return st.session_state["chat_sid"]
 
 
+def failure_text(error: Exception) -> str:
+    """A plain sentence for a failed agent turn. Nothing is paid without the buyer's yes."""
+    code = getattr(error, "code", None)
+    if code == 503:
+        why = "Gemini is busy right now (high demand on Google's side). Try again in a minute."
+    elif code == 429:
+        why = ("The free Gemini quota is used up for now (per minute or per day). Try again "
+               "in a minute; if it keeps failing, try again tomorrow.")
+    elif isinstance(error, TimeoutError):
+        why = "The agent took too long to answer. Try again."
+    else:
+        why = f"The agent could not answer ({type(error).__name__}). Try again later."
+    return (f"{why} Nothing was paid. If a payment question was open, ask the agent again "
+            "to pay and it will ask you again.")
+
+
 def _run_turn(login: auth.Login, call) -> None:
-    """Run one agent turn, keep its steps and open questions; errors are shown, not raised."""
+    """Run one agent turn, keep its steps and open questions; errors are shown, not raised.
+
+    After a failure the open payment question is dropped: its answers were already sent,
+    so keeping it would leave the page waiting for an answer that cannot be given.
+    """
     try:
         with st.spinner("The agent is working (the first fraud check of the day can take "
                         "about 30 seconds)..."):
             turn = call()
-    except Exception as e:     # Gemini quota, timeout: say so plainly; nothing was paid
+    except Exception as e:     # Gemini busy or out of quota, timeout: say so; nothing was paid
         st.session_state["history"].append(
-            {"role": "agent", "steps": [], "error": f"The agent could not answer "
-                                                    f"({type(e).__name__}). Try again later."})
+            {"role": "agent", "steps": [], "error": failure_text(e)})
+        st.session_state["pending"] = []
+        st.session_state["answers"] = []
         return
     st.session_state["history"].append({"role": "agent", "steps": turn.steps})
     st.session_state["pending"] = turn.pending

@@ -8,6 +8,10 @@ Not here: the Model B watchlist. It needs LightGBM and scikit-learn, which the w
 does not install (the model runs on Render); it stays in the local dashboard.
 """
 
+import io
+import zipfile
+from datetime import datetime, timezone
+
 import pandas as pd
 import streamlit as st
 
@@ -46,6 +50,28 @@ def reset_logs(login: auth.Login) -> list[str]:
             path.unlink()
             removed.append(path.name)
     return removed
+
+
+def logs_zip(login: auth.Login) -> bytes:
+    """The website's log files as one zip (only the files that exist), for the reviewer."""
+    auth.require_role(login, "reviewer")
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for module in LOG_MODULES:
+            path = module.log_path()
+            if path.exists():
+                archive.write(path, arcname=path.name)
+    return buffer.getvalue()
+
+
+def download_section(login: auth.Login) -> None:
+    st.caption("Download the website's logs (orders, fraud checks, reviews) as a zip, for "
+               "example before the website sleeps and starts empty. To look at them in the "
+               "local dashboard, unzip into a folder and point the log paths at it.")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")
+    st.download_button("Download logs (zip)", data=logs_zip(login),
+                       file_name=f"website_logs_{stamp}.zip", mime="application/zip",
+                       key="download_logs")
 
 
 def queue_tab(login: auth.Login, waiting: list[dict]) -> None:
@@ -160,4 +186,5 @@ def page(login: auth.Login) -> None:
         checks_tab(rows)
     with numbers:
         feedback_tab()
+    download_section(login)
     reset_section(login)

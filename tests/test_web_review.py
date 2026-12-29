@@ -109,6 +109,16 @@ def test_reset_needs_the_checkbox_and_deletes_only_the_logs():
     assert shop.USAGE.left("maya", limits.Limits()) == used    # limits are not reset
 
 
+def test_download_zip_holds_the_website_logs():
+    import io
+    import zipfile
+    held()
+    names = zipfile.ZipFile(io.BytesIO(review.logs_zip(REVIEWER))).namelist()
+    assert sorted(names) == ["fraud_checks.jsonl", "purchases.jsonl", "reviews.jsonl"]
+    at = reviewer_page()
+    assert at.get("download_button")                           # the button is on the page
+
+
 # ── roles in code ──────────────────────────────────────────
 
 def test_a_buyer_cannot_review_or_reset():
@@ -117,6 +127,8 @@ def test_a_buyer_cannot_review_or_reset():
         review.page(BUYER)
     with pytest.raises(auth.NotAllowed):
         review.reset_logs(BUYER)
+    with pytest.raises(auth.NotAllowed):
+        review.logs_zip(BUYER)
     with pytest.raises(auth.NotAllowed):
         review.decide(BUYER, ref, "approved", "")
     assert review_log.get(ref)["status"] == "pending"
