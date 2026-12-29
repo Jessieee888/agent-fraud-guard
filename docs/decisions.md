@@ -2170,3 +2170,32 @@ Rules written in notebook 04 (part 2) before running. Results:
   script says what to do if it is too slow.
 - `scripts/chat.py` now prints the log paths it really used at exit (it always said
   `logs/`, wrong for the demo folder).
+
+## 2026-12-29: Private demo website, plan and fit check (step 12, 12.1)
+
+- Agreed with Jesslyn (plan in `docs/plan.md`, step 12): built before the 11.5 rehearsal,
+  so the rehearsal can run on the website; the terminal demo stays plan B.
+- Host: Streamlit Community Cloud (free, no card). Rejected: a second Render free service
+  (512 MB, no login, and it shares the workspace's 750 free hours with the fraud API: if
+  they run out, Render suspends both), Hugging Face Spaces (free accounts lost Docker and
+  CPU Spaces in 2026), Railway, Fly.io and Koyeb (card or short trial only).
+- Access: the private repo gives a private app (viewers invited by email, sign in with
+  Google or an emailed link). Inside it two roles, enforced in code: one buyer account per
+  person (username = buyer ID, own history; Jesslyn wanted it realistic) and one
+  `reviewer` login. Passwords in Streamlit Secrets. Google sign-in per person was not
+  chosen (more setup, more to break on demo day): README next step. `st.user` no longer
+  gives the viewer's email on Community Cloud (Streamlit 1.42.0 and later), so the app
+  cannot read who the viewer is without its own login.
+- 12.1 memory: the agent, ADK, both mock stores (uvicorn threads), the velocity features,
+  20 sessions and the dashboard data module together use about 190 MB, measured in a
+  clean environment with only the website requirements. Streamlit's guaranteed minimum
+  is about 690 MB.
+- 12.1 dependencies: Community Cloud reads the first dependency file it finds, the
+  entrypoint's folder before the repo root, and `uv.lock` before `requirements.txt`.
+  The root `uv.lock` would install the default groups only (not Streamlit), so
+  `web/requirements.txt` sits next to the entrypoint: exported from `uv.lock`
+  (`uv export --frozen --no-dev --group dashboard --no-emit-project --no-hashes`), same
+  pins, AP2 pinned to commit e1ea56d. No LightGBM or scikit-learn: the model runs on
+  Render; the agent only reads the model file's bytes for its fingerprint. Python 3.12
+  (set in the deploy settings, like `.python-version`).
+

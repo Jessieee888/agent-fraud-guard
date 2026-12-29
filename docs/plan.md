@@ -89,6 +89,16 @@ In the build order, SHAP reasons move to step 8 and the README section to step 1
 
 **Step 11. Finish (about 11.5 h):** consolidate `test_log.csv`; README (overview, architecture drawing, how to run, results); `limitations.md`; `decisions.md`; demo script; backup demo video; fresh-clone test; buffer.
 
+**Step 12. Private demo website (added 2026-12-29, optional, about 3 to 4 days):** a website for Scott's team only, on Streamlit Community Cloud (free, no card): the private repo gives a private app, viewers are invited by email and sign in with Google or an emailed link. Inside it, two separate roles, enforced in code: buyers (one account per person, listed with passwords in Streamlit Secrets; the username is the buyer ID, so each person has their own history) see only the shop; the user `reviewer` (its own password) sees only the review queue. No buyer account may be called `reviewer`. The agent, tools, rules and guard are unchanged; the mock stores run inside the app on its own localhost; the fraud check calls the Render API as now. Keys live only in Streamlit Secrets. Logs are temporary (lost when the app restarts or sleeps after 12 h), said on the page. The terminal demo stays as plan B. Sub-steps:
+1. Fit check: memory of agent plus stores in one process (the guaranteed minimum is about 690 MB); which dependency file Streamlit Cloud reads (if not `uv.lock`, a `requirements.txt` exported from it with the same pins).
+2. Login and accounts: login page (username and password, compared in constant time), roles from Secrets, logout; every action checks the role in code, not only the screen.
+3. Shop page: pick one of the made-up card profiles (no card numbers, no real emails), chat with the agent (buyer ID from the login, never from the chat), tool steps shown, fraud reasons shown, Approve or Reject buttons for the payment question, appeal. Review updates shown as soon as the buyer logs in (plain code, no Gemini) and re-checked every 30 s while the page is open; each update marked notified once.
+4. Limits: daily cap on purchases and messages (to stay inside the Gemini free quota), maximum message length, banner "demo shop, made-up products, no real money".
+5. Reviewer page: review queue with approve or reject and a note, fraud-check table, reusing `dashboard/`; reset demo button.
+6. Tests: login and roles, the shop page with a fake agent and the stores in memory, the reviewer page (AppTest), the full suite.
+7. Deploy (Jesslyn): Streamlit account, connect GitHub, Secrets, invite her own email first, one real purchase, then invite Scott's team. Record in README and `decisions.md`.
+Not in scope: email or SMS notifications, a cheating-store switch (later if time), Google sign-in per person (README next step: real reviewer accounts with roles).
+
 ## 5. Timeline
 
 | Week | Steps |
