@@ -15,7 +15,7 @@ from streamlit.testing.v1 import AppTest
 
 from agent_payments import buyer_profile, review_log, store_log, tools
 from agent_payments.agent import root_agent
-from web import auth, notices, shop
+from web import auth, limits, notices, shop
 from web.engine import Engine
 
 HARBOR = "http://localhost:8081"
@@ -183,6 +183,7 @@ def test_shop_page_refuses_a_reviewer_login():
 @pytest.fixture
 def page(engine, monkeypatch):
     monkeypatch.setattr(shop, "ENGINE", engine)
+    monkeypatch.setattr(shop, "USAGE", limits.Usage())        # fresh daily counts
     monkeypatch.delitem(buyer_profile.PROFILES, "maya")       # starts without a profile
     at = AppTest.from_file(APP, default_timeout=60)
     for key, value in SECRETS.items():

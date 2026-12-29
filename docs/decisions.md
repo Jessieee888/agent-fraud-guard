@@ -2261,3 +2261,30 @@ Rules written in notebook 04 (part 2) before running. Results:
   "would you like to complete this purchase?" in text, then the real question with the
   buttons appears; only the button can pay, so a typed "yes" alone never pays.
 
+## 2026-12-29: Website limits and banner (step 12.4)
+
+- Why: every visitor's message uses Jesslyn's free Gemini quota (flash-lite about 500
+  requests a day, 15 a minute; one agent turn about 2 to 10 requests).
+- Per UTC day, defaults (`web/limits.py`, changeable in Secrets under `[limits]` without
+  code; a wrong value stops the shop with a clear message): 40 messages for the whole
+  site (about 400 requests at most), 15 per buyer (one person cannot use the whole day),
+  15 paid orders for the whole site, 500 characters per message.
+- Answers to a payment question are counted but never refused: a buyer must always be
+  able to say no. At the purchase limit Approve is disabled and also refused in code;
+  Reject still works. A purchase log that cannot be read counts as full (fail closed).
+- Message counts are in the app's memory, paid orders come from the purchase log; both
+  start again when the website restarts (it sleeps after 12 h). Enough for an
+  invite-only demo; a real shop would keep counts in a database. No per-minute limit:
+  if two visitors hit Gemini's 15 a minute, the page says the agent could not answer
+  and nothing is paid.
+- Message length: Streamlit's chat box keeps at most `max_chars` characters (found while
+  testing: a longer message arrives cut, not refused); `message_refusal` checks again in
+  code behind it.
+- Banner on every page (login, shop, review): demo only, made-up stores, products and
+  profiles, no real money or cards, fraud check before payment, data kept only until
+  restart. The shop shows what is left today (messages for you and the site, paid
+  orders) and when it resets.
+- Tested: 14 tests (settings, counts, answers never refused, next day, paid orders today
+  for all buyers, the page: banner, buyer limit, length, Approve disabled at the purchase
+  limit). Full suite 837 passed.
+

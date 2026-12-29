@@ -10,10 +10,11 @@ import threading
 import streamlit as st
 
 from agent_payments import buyer_profile, review_log
-from web import auth, notices
+from web import auth, limits, notices
 from web.engine import Engine
 
 ENGINE: Engine | None = None        # one for the whole app; tests put a fake one here
+USAGE = limits.Usage()              # today's message counts, shared by all visitors
 _engine_lock = threading.Lock()
 
 ACTION_LABEL = {"allow": "allow", "confirm": "confirm", "hold": "hold for review",
@@ -167,7 +168,7 @@ def _run_turn(login: auth.Login, call) -> None:
     st.session_state["answers"] = []
 
 
-def chat_section(login: auth.Login) -> None:
+def chat_section(login: auth.Login, rules: limits.Limits) -> None:
     sid = _session(login)
     top = st.columns([4, 1])
     top[0].subheader("Chat with the shopping agent")
@@ -177,6 +178,15 @@ def chat_section(login: auth.Login) -> None:
         st.rerun()
     st.caption("Stores: Harbor Goods and Lantern Market (made up). Try: "
                "\"buy one 250 g coffee from Harbor Goods\".")
+    left = USAGE.left(login.username, rules)
+    try:
+        paid = limits.purchases_today()
+    except (ValueError, OSError):
+        paid = rules.daily_purchases           # broken log: count it as full (fail closed)
+    st.caption(f"Today: you have {left['buyer']} of {rules.buyer_daily_messages} messages "
+               f"left; the website has {left['site']} of {rules.daily_messages} messages and "
+               f"{max(0, rules.daily_purchases - paid)} of {rules.daily_purchases} paid orders "
+               f"left. {limits.RESET_TEXT}")
 
     for entry in st.session_state["history"]:
         with st.chat_message("assistant" if entry["role"] == "agent" else "user"):
@@ -194,40 +204,60 @@ def chat_section(login: auth.Login) -> None:
     answers = st.session_state["answers"]
     if pending:
         question = pending[len(answers)]
+        try:
+            full = limits.purchase_refusal(rules)
+        except (ValueError, OSError):
+            full = "The purchase log cannot be read, so no payment can be approved now."
         with st.chat_message("assistant"):
             st.warning(question.question)
+            if full:
+                st.error(full)
             yes, no = st.columns(2)
             choice = None
-            if yes.button("Approve payment", key=f"yes_{question.call_id}", type="primary"):
+            if yes.button("Approve payment", key=f"yes_{question.call_id}", type="primary",
+                          disabled=bool(full)):
                 choice = True
             if no.button("Reject", key=f"no_{question.call_id}"):
                 choice = False
+        if choice is True and full:            # checked again in code, not only the button
+            choice = None
         if choice is not None:
             auth.require_role(login, "buyer")
             answers.append(choice)
             st.session_state["history"].append(
                 {"role": "answer", "question": question.question, "approved": choice})
             if len(answers) == len(pending):
+                USAGE.take(login.username, rules, answer=True)
                 _run_turn(login, lambda: engine().answer(login.username, sid, pending, answers))
             st.rerun()
 
-    text = st.chat_input("Message the agent", disabled=bool(pending), key="chat_text")
+    refusal = USAGE.refusal(login.username, rules)
+    if refusal and not pending:
+        st.info(refusal)
+    text = st.chat_input("Message the agent", disabled=bool(pending or refusal),
+                         max_chars=rules.max_chars, key="chat_text")
     if text and text.strip():
         auth.require_role(login, "buyer")
-        st.session_state["history"].append({"role": "user", "text": text.strip()})
-        _run_turn(login, lambda: engine().send(login.username, sid, text.strip()))
+        text = text.strip()
+        refusal = limits.message_refusal(text, rules) or USAGE.take(login.username, rules)
+        if refusal:                            # checked again in code, not only the screen
+            st.session_state["flash_error"] = refusal
+            st.rerun()
+        st.session_state["history"].append({"role": "user", "text": text})
+        _run_turn(login, lambda: engine().send(login.username, sid, text))
         st.rerun()
 
 
-def page(login: auth.Login) -> None:
+def page(login: auth.Login, rules: limits.Limits | None = None) -> None:
     auth.require_role(login, "buyer")
+    rules = rules or limits.Limits()
     st.title("Shop")
     if "flash" in st.session_state:
         st.success(st.session_state.pop("flash"))
-    st.caption("Demo shop: made-up stores and products, no real money. Histories and "
-               "reviews are kept only until the website restarts.")
+    if "flash_error" in st.session_state:
+        st.error(st.session_state.pop("flash_error"))
     if not profile_section(login):
         return
     news_section(login)
-    chat_section(login)
+    chat_section(login, rules)
 

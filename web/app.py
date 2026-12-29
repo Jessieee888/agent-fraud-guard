@@ -55,10 +55,13 @@ def accounts() -> auth.Accounts | None:
         return None
 
 
+BANNER = ("**Demo only.** Made-up stores, products and payment profiles; no real money "
+          "and no real cards. Each purchase is checked for fraud risk before payment. "
+          "Orders, histories and reviews are kept only until the website restarts.")
+
+
 def login_page() -> None:
     st.title("Demo shop")
-    st.caption("A private demo for invited people: made-up shops and products, no real "
-               "money. Each purchase is checked for fraud risk before payment.")
     known = accounts()
     if known is None:
         return
@@ -91,9 +94,17 @@ def header(login: auth.Login) -> None:
 
 def shop_page(login: auth.Login) -> None:
     auth.require_role(login, "buyer")
+    from web import limits
+    try:
+        rules = limits.load_limits(st.secrets)
+    except FileNotFoundError:
+        rules = limits.Limits()
+    except ValueError as e:
+        st.error(f"The website's limits are not set up correctly: {e}")
+        return
     load_keys()
     from web import shop
-    shop.page(login)
+    shop.page(login, rules)
 
 
 def reviewer_page(login: auth.Login) -> None:
@@ -103,6 +114,7 @@ def reviewer_page(login: auth.Login) -> None:
 
 
 def main() -> None:
+    st.info(BANNER)
     login = st.session_state.get("login")
     if login is None:
         login_page()
