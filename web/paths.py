@@ -11,7 +11,7 @@ from pathlib import Path
 WEB_LOGS = Path(__file__).resolve().parents[1] / "logs" / "web"
 LOG_FILES = {"PURCHASE_LOG_PATH": "purchases.jsonl", "TOOL_LOG_PATH": "tool_calls.jsonl",
              "CHECK_LOG_PATH": "fraud_checks.jsonl", "REVIEW_LOG_PATH": "reviews.jsonl",
-             "WATCH_LOG_PATH": "watchlist.jsonl"}
+             "WATCH_LOG_PATH": "watchlist.jsonl", "GEMINI_LOG_PATH": "gemini_calls.jsonl"}
 
 
 def use_web_logs() -> None:

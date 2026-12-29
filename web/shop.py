@@ -6,12 +6,13 @@ The buyer ID is the login's username, passed to the agent as the session's user_
 """
 
 import threading
+import time
 
 import streamlit as st
 
 from agent_payments import buyer_profile, review_log
-from web import auth, limits, notices
-from web.engine import Engine
+from web import auth, gemini_log, limits, notices
+from web.engine import Engine, Pending
 
 ENGINE: Engine | None = None        # one for the whole app; tests put a fake one here
 USAGE = limits.Usage()              # today's message counts, shared by all visitors
@@ -168,24 +169,38 @@ def failure_text(error: Exception) -> str:
             "to pay and it will ask you again.")
 
 
-def _run_turn(login: auth.Login, call) -> None:
-    """Run one agent turn, keep its steps and open questions; errors are shown, not raised.
+def _run_turn(login: auth.Login, stream, sid: str) -> None:
+    """Run one agent turn and show each step as it happens; errors are shown, not raised.
 
+    stream: a function giving the engine's items (steps and Pending questions) as they come.
     After a failure the open payment question is dropped: its answers were already sent,
     so keeping it would leave the page waiting for an answer that cannot be given.
     """
-    try:
-        with st.spinner("The agent is working (the first fraud check of the day can take "
-                        "about 30 seconds)..."):
-            turn = call()
-    except Exception as e:     # Gemini busy or out of quota, timeout: say so; nothing was paid
-        st.session_state["history"].append(
-            {"role": "agent", "steps": [], "error": failure_text(e)})
-        st.session_state["pending"] = []
-        st.session_state["answers"] = []
-        return
-    st.session_state["history"].append({"role": "agent", "steps": turn.steps})
-    st.session_state["pending"] = turn.pending
+    started = time.time()
+    steps, pending, error = [], [], None
+    with st.chat_message("assistant"):
+        live = st.container()
+        working = st.empty()
+        working.caption("⏳ The agent is working... (each step appears as it happens; the "
+                        "first fraud check of the day can take about 30 seconds)")
+        try:
+            for item in stream():
+                if isinstance(item, Pending):
+                    pending.append(item)
+                else:
+                    steps.append(item)
+                    with live:
+                        show_steps([item])
+        except Exception as e:  # Gemini busy or out of quota, timeout: say so; nothing was paid
+            error = failure_text(e)
+        working.empty()
+    entry = {"role": "agent", "steps": steps,
+             "timing": gemini_log.summary(gemini_log.calls_since(sid, started))}
+    if error:
+        entry["error"] = error
+        pending = []
+    st.session_state["history"].append(entry)
+    st.session_state["pending"] = pending
     st.session_state["answers"] = []
 
 
@@ -220,6 +235,8 @@ def chat_section(login: auth.Login, rules: limits.Limits) -> None:
                 show_steps(entry["steps"])
                 if entry.get("error"):
                     st.error(entry["error"])
+                if entry.get("timing"):
+                    st.caption(f"⏱ {entry['timing']}")
 
     pending = st.session_state["pending"]
     answers = st.session_state["answers"]
@@ -249,7 +266,8 @@ def chat_section(login: auth.Login, rules: limits.Limits) -> None:
                 {"role": "answer", "question": question.question, "approved": choice})
             if len(answers) == len(pending):
                 USAGE.take(login.username, rules, answer=True)
-                _run_turn(login, lambda: engine().answer(login.username, sid, pending, answers))
+                _run_turn(login, lambda: engine().answer_stream(login.username, sid, pending,
+                                                                answers), sid)
             st.rerun()
 
     refusal = USAGE.refusal(login.username, rules)
@@ -265,7 +283,9 @@ def chat_section(login: auth.Login, rules: limits.Limits) -> None:
             st.session_state["flash_error"] = refusal
             st.rerun()
         st.session_state["history"].append({"role": "user", "text": text})
-        _run_turn(login, lambda: engine().send(login.username, sid, text))
+        with st.chat_message("user"):
+            st.markdown(text)
+        _run_turn(login, lambda: engine().send_stream(login.username, sid, text), sid)
         st.rerun()
 
 

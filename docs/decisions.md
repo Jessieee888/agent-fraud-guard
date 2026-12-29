@@ -2328,3 +2328,26 @@ Rules written in notebook 04 (part 2) before running. Results:
   demo can hit it at any time; plan B for the call stays the terminal demo and
   `scripts/dashboard_demo.py`.
 
+## 2026-12-29: Website steps shown live, and Gemini times logged
+
+- Why: Jesslyn found the website slow. Measured from `logs/web/tool_calls.jsonl`: every
+  tool well under 0.5 s, the fraud check 0.5 to 0.6 s (Render awake); the gaps between
+  tools (14 s, 21 s, 38 s, once 175 s) were Gemini, on a day flash-lite answered 503
+  "high demand" (Google's client retries on its own before giving up). One purchase is
+  6 to 8 Gemini calls in a row, and the page showed nothing until the whole turn ended.
+- Live steps: the engine now runs the turn on its loop and hands each ADK event to the
+  page through a queue (`Engine.send_stream`, `answer_stream`), so each tool line and the
+  fraud-check card appear as they happen. Gemini is not faster; the wait is visible.
+  Errors and the 300 s timeout are raised on the page's side as before (tested).
+- Gemini times: the engine adds ADK's model callbacks to its copy of the agent
+  (`agent_payments/agent.py` unchanged), and `web/gemini_log.py` writes one line per call
+  to `logs/web/gemini_calls.jsonl`: buyer, session, model, duration (including Google's
+  own retries), ok or error (for example ServerError 503), token counts. Never the prompt
+  or the reply text (tested). The page shows one line per turn, for example "Gemini: 5
+  calls, 12.4 s (slowest 6.1 s)". Included in the reviewer's download and reset.
+- Not changed: the agent's instructions (it still calls get_review_updates and
+  discover_stores at the start of each chat, two extra Gemini calls); changing them so
+  close to the deadline would undo the step 7 testing.
+- Tested: 5 more tests (order of live items, the turn error, every call timed and logged
+  without text, the summary, the page's time line). Full suite 857 passed.
+

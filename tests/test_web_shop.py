@@ -253,7 +253,7 @@ def test_failed_answer_turn_does_not_break_the_page(page, monkeypatch):
 
     def busy(*args, **kwargs):
         raise Busy("503 UNAVAILABLE")
-    monkeypatch.setattr(shop.ENGINE, "answer", busy)
+    monkeypatch.setattr(shop.ENGINE, "answer_stream", busy)
     next(b for b in page.button if b.label == "Approve payment").click()
     page.run()
     assert not page.exception
@@ -272,3 +272,55 @@ def test_failed_answer_turn_does_not_break_the_page(page, monkeypatch):
 def test_failure_text(error, words):
     text = shop.failure_text(error)
     assert words in text and "Nothing was paid" in text
+
+
+# ── live steps and Gemini times ────────────────────────────
+
+def test_send_stream_gives_steps_in_order_then_the_question(engine):
+    sid = engine.new_session("maya")
+    items = list(engine.send_stream("maya", sid, "buy coffee"))
+    kinds = [i["kind"] if isinstance(i, dict) else "question" for i in items]
+    assert kinds[0] == "call"
+    assert kinds.index("fraud") < kinds.index("question")      # never asked before the check
+
+
+def test_send_stream_raises_the_turn_error(engine, monkeypatch):
+    async def broken(**kwargs):
+        raise Busy("503")
+        yield  # noqa: unreachable, makes this an async generator
+    monkeypatch.setattr(engine.runner, "run_async", broken)
+    sid = engine.new_session("maya")
+    with pytest.raises(Busy):
+        list(engine.send_stream("maya", sid, "buy coffee"))
+
+
+def test_every_gemini_call_is_timed(engine, monkeypatch, tmp_path):
+    from web import gemini_log
+    monkeypatch.setenv("GEMINI_LOG_PATH", str(tmp_path / "gemini.jsonl"))
+    sid = engine.new_session("maya")
+    started = __import__("time").time()
+    engine.send("maya", sid, "buy coffee")
+    calls = gemini_log.calls_since(sid, started)
+    assert len(calls) >= 3                       # at least one per tool call the model made
+    assert all(c["outcome"] == "ok" and c["duration_ms"] >= 0 and c["buyer_id"] == "maya"
+               for c in calls)
+    lines = (tmp_path / "gemini.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == len(calls)
+    assert "coffee" not in "".join(lines)        # no prompt or reply text in the log
+    assert gemini_log.summary(calls).startswith(f"Gemini: {len(calls)} calls, ")
+
+
+def test_gemini_summary_text():
+    from web import gemini_log
+    calls = [{"duration_ms": 2000, "outcome": "ok"}, {"duration_ms": 6100, "outcome": "error"}]
+    assert gemini_log.summary(calls) == "Gemini: 2 calls, 8.1 s (slowest 6.1 s), 1 failed"
+    assert gemini_log.summary([]) is None
+
+
+def test_page_shows_the_gemini_time_of_each_turn(page):
+    page.selectbox(key="profile_choice").select("Visa debit, gmail.com")
+    page.button(key="profile_save").click()
+    page.run()
+    page.chat_input(key="chat_text").set_value("buy one 250 g coffee from Harbor Goods")
+    page.run()
+    assert any(c.value.startswith("⏱ Gemini: ") and " calls, " in c.value for c in page.caption)

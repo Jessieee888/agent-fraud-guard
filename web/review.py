@@ -17,9 +17,9 @@ import streamlit as st
 
 from agent_payments import check_log, feedback, review_log, store_log, tool_log, watchlist
 from dashboard import data
-from web import auth
+from web import auth, gemini_log
 
-LOG_MODULES = (store_log, tool_log, check_log, review_log, watchlist)
+LOG_MODULES = (store_log, tool_log, check_log, review_log, watchlist, gemini_log)
 
 
 def pct(value) -> str:

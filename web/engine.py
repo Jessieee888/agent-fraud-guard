@@ -7,6 +7,9 @@
     turn.pending   # payment questions waiting for the buyer's yes or no
     turn = engine.answer("maya", sid, turn.pending, [True])
 
+    for item in engine.send_stream("maya", sid, "..."):   # the same, step by step as it
+        ...                                               # happens (a dict or a Pending)
+
 What is the same as scripts/chat.py: the agent, its tools, rules and guard are unchanged;
 the buyer is the session's user_id (the website login), never something Gemini fills in;
 every payment needs the buyer's yes (ADK's confirmation).
@@ -15,11 +18,15 @@ What is different: both mock stores run inside this process, in memory (each req
 from the tools' UCP client goes straight to the store app; no ports, no server), and one
 asyncio loop runs in a background thread, because Streamlit's script is not async.
 All visitors share this one engine, so they share the stores and the log files.
+Every Gemini call is timed (web/gemini_log.py), through callbacks on the engine's copy of
+the agent; agent_payments/agent.py is unchanged.
 """
 
 import asyncio
 import json
+import queue
 import threading
+import time
 from dataclasses import dataclass, field
 
 import httpx
@@ -29,6 +36,7 @@ from google.genai import types
 from agent_payments import tools
 from agent_payments.merchants import create_app
 from agent_payments.ucp_client import UCPClient
+from web import gemini_log
 
 APP_NAME = "web_shop"
 CONFIRM = "adk_request_confirmation"
@@ -64,37 +72,45 @@ def _result(response) -> str | None:
     return response if isinstance(response, str) else None
 
 
-def read_events(events) -> Turn:
-    """Turn ADK events into steps the page can show, and the open payment questions.
+def read_event(event) -> list:
+    """One ADK event as items the page can show, in order: step dicts and Pending questions.
 
     Steps: {"kind": "call", "tool"}, {"kind": "fraud", "check": {...}} for a fraud
     check's reply, {"kind": "tool", "tool", "summary"} for other tool replies, and
     {"kind": "text", "text"} for what the agent says.
     """
     from agent_payments.tool_log import summarize
+    items = []
+    for part in (event.content.parts if event.content and event.content.parts else []):
+        if part.function_call:
+            call = part.function_call
+            if call.name == CONFIRM:
+                hint = ((call.args or {}).get("toolConfirmation") or {}).get("hint")
+                items.append(Pending(call.id, hint or "Approve this payment?"))
+            else:
+                items.append({"kind": "call", "tool": call.name})
+        elif part.function_response and part.function_response.name != CONFIRM:
+            name, response = part.function_response.name, part.function_response.response
+            text = _result(response)
+            if name == "check_fraud_risk" and text:
+                try:
+                    items.append({"kind": "fraud", "check": json.loads(text)})
+                    continue
+                except ValueError:
+                    pass
+            items.append({"kind": "tool", "tool": name,
+                          "summary": summarize(text if text is not None else response)})
+        elif part.text and event.author != "user" and part.text.strip():
+            items.append({"kind": "text", "text": part.text.strip()})
+    return items
+
+
+def read_events(events) -> Turn:
+    """All events of a turn as one Turn (steps and open payment questions)."""
     turn = Turn()
     for event in events:
-        for part in (event.content.parts if event.content and event.content.parts else []):
-            if part.function_call:
-                call = part.function_call
-                if call.name == CONFIRM:
-                    hint = ((call.args or {}).get("toolConfirmation") or {}).get("hint")
-                    turn.pending.append(Pending(call.id, hint or "Approve this payment?"))
-                else:
-                    turn.steps.append({"kind": "call", "tool": call.name})
-            elif part.function_response and part.function_response.name != CONFIRM:
-                name, response = part.function_response.name, part.function_response.response
-                text = _result(response)
-                if name == "check_fraud_risk" and text:
-                    try:
-                        turn.steps.append({"kind": "fraud", "check": json.loads(text)})
-                        continue
-                    except ValueError:
-                        pass
-                turn.steps.append({"kind": "tool", "tool": name,
-                                   "summary": summarize(text if text is not None else response)})
-            elif part.text and event.author != "user" and part.text.strip():
-                turn.steps.append({"kind": "text", "text": part.text.strip()})
+        for item in read_event(event):
+            (turn.pending if isinstance(item, Pending) else turn.steps).append(item)
     return turn
 
 
@@ -110,6 +126,9 @@ class Engine:
             agent = root_agent
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True, name="web-engine").start()
+        agent = agent.clone(update={"before_model_callback": gemini_log.before_model,
+                                    "after_model_callback": gemini_log.after_model,
+                                    "on_model_error_callback": gemini_log.model_error})
         self.runner = InMemoryRunner(agent=agent, app_name=APP_NAME)
         self._run(self._install_stores())
 
@@ -131,19 +150,68 @@ class Engine:
             return session.id
         return self._run(create())
 
-    async def _collect(self, buyer_id, session_id, content):
-        return [event async for event in self.runner.run_async(
-            user_id=buyer_id, session_id=session_id, new_message=content)]
+    def _stream(self, buyer_id: str, session_id: str, content):
+        """Yield the turn's items (steps and Pending questions) as soon as ADK produces them.
 
-    def send(self, buyer_id: str, session_id: str, text: str) -> Turn:
-        content = types.Content(role="user", parts=[types.Part(text=text)])
-        return read_events(self._run(self._collect(buyer_id, session_id, content)))
+        The agent runs on the engine's loop; its events come back through a queue, so the
+        page can show each step while the next Gemini call is still running. Raises the
+        turn's error (for example Gemini's 503), or TimeoutError after TURN_TIMEOUT.
+        """
+        events: queue.Queue = queue.Queue()
 
-    def answer(self, buyer_id: str, session_id: str, pending: list[Pending],
-               answers: list[bool]) -> Turn:
-        """Answer every open payment question at once (ADK re-runs each tool with its answer)."""
-        content = types.Content(role="user", parts=[
+        async def pump():
+            try:
+                async for event in self.runner.run_async(
+                        user_id=buyer_id, session_id=session_id, new_message=content):
+                    events.put(("event", event))
+            except Exception as e:      # handed to the page's thread, raised there
+                events.put(("error", e))
+            finally:
+                events.put(("done", None))
+
+        asyncio.run_coroutine_threadsafe(pump(), self.loop)
+        deadline = time.monotonic() + TURN_TIMEOUT
+        while True:
+            try:
+                kind, item = events.get(timeout=max(0.1, deadline - time.monotonic()))
+            except queue.Empty:
+                raise TimeoutError(f"no answer within {TURN_TIMEOUT} s") from None
+            if kind == "event":
+                yield from read_event(item)
+            elif kind == "error":
+                raise item
+            else:
+                return
+
+    @staticmethod
+    def _text(text: str):
+        return types.Content(role="user", parts=[types.Part(text=text)])
+
+    @staticmethod
+    def _answers(pending: list[Pending], answers: list[bool]):
+        return types.Content(role="user", parts=[
             types.Part(function_response=types.FunctionResponse(
                 id=p.call_id, name=CONFIRM, response={"confirmed": bool(a)}))
             for p, a in zip(pending, answers, strict=True)])
-        return read_events(self._run(self._collect(buyer_id, session_id, content)))
+
+    def send_stream(self, buyer_id: str, session_id: str, text: str):
+        return self._stream(buyer_id, session_id, self._text(text))
+
+    def answer_stream(self, buyer_id: str, session_id: str, pending: list[Pending],
+                      answers: list[bool]):
+        """Answer every open payment question at once (ADK re-runs each tool with its answer)."""
+        return self._stream(buyer_id, session_id, self._answers(pending, answers))
+
+    def send(self, buyer_id: str, session_id: str, text: str) -> Turn:
+        return _turn(self.send_stream(buyer_id, session_id, text))
+
+    def answer(self, buyer_id: str, session_id: str, pending: list[Pending],
+               answers: list[bool]) -> Turn:
+        return _turn(self.answer_stream(buyer_id, session_id, pending, answers))
+
+
+def _turn(items) -> Turn:
+    turn = Turn()
+    for item in items:
+        (turn.pending if isinstance(item, Pending) else turn.steps).append(item)
+    return turn
