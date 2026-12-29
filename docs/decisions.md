@@ -2199,3 +2199,26 @@ Rules written in notebook 04 (part 2) before running. Results:
   Render; the agent only reads the model file's bytes for its fingerprint. Python 3.12
   (set in the deploy settings, like `.python-version`).
 
+## 2026-12-29: Website logins and roles (step 12.2)
+
+- `web/auth.py`: accounts from Streamlit Secrets (`[reviewer] password` and a `[buyers]`
+  table of username = password; example in `web/secrets.example.toml`). Refused: a missing
+  reviewer password or buyer list, usernames other than 2 to 20 lowercase letters, digits
+  or underscores, a buyer called `reviewer` (also with other case or spaces), two buyers
+  differing only in case, passwords under 8 characters. A broken list refuses every login.
+- Passwords stay plain text in Secrets, like the API keys there (Secrets is the private
+  store; only the owner sees it). Compared with `hmac.compare_digest`; an unknown
+  username does the same comparison work, so timing does not tell which usernames exist.
+  Usernames are case-insensitive.
+- 5 wrong passwords for one username within 5 minutes lock that username for 5 minutes
+  (other usernames unaffected). Counts are in the app's memory, shared by all visitors,
+  cleared by a restart: enough for an invite-only demo, not a production lockout.
+- Roles in code: `require_role` at the top of each page; later steps call it again in
+  every action (pay, appeal, approve, reject), not only by hiding buttons. One login has
+  one role; switching means logging out. The password is not kept in the session after
+  login (tested).
+- Shop and review pages are placeholders until 12.3 and 12.5. Tested: 28 tests (account
+  checks, logins, lockout, roles, the page through Streamlit's AppTest). Started for real
+  on this computer with the example accounts (`--secrets.files` pointing outside the
+  repo): page and health check answered 200, then stopped.
+
