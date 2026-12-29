@@ -2288,3 +2288,23 @@ Rules written in notebook 04 (part 2) before running. Results:
   for all buyers, the page: banner, buyer limit, length, Approve disabled at the purchase
   limit). Full suite 837 passed.
 
+## 2026-12-29: Website reviewer page and its own logs (step 12.5)
+
+- Kept separate (Jesslyn's choice): the website's orders live only on Streamlit's server,
+  the terminal demo's on her computer; there is no shared database (README next step).
+- Found while planning Reset: run locally, the website wrote into the real `logs/` (her
+  12.3 test purchase as `maya` is there, 2 rows, left as is), and Reset would have
+  deleted them. Now the website always writes to `logs/web/` (`web/paths.py`, set before
+  any log is touched; a path already set, as in the tests, is kept).
+- `web/review.py`, only for the `reviewer` login: tabs Waiting (pending holds and appealed
+  blocks; approve or reject with an internal note), Fraud checks (counts per tier, table,
+  details with rule hits and SHAP reasons), Feedback (flag rate and flag precision, from
+  `agent_payments/feedback.py`). Reuses `dashboard/data.py`. The buyer sees a decision on
+  their page within 30 s, without the note or the score (tested).
+- Not on the website: the Model B watchlist (needs LightGBM and scikit-learn, which the
+  website does not install); it stays in the local dashboard.
+- Reset demo: behind a checkbox, deletes the website's 5 log files only. Today's message
+  and order counts stay in memory, so a reset cannot get around the limits.
+- Roles in code: a buyer login cannot open the page, approve, reject or reset (tested).
+- Tested: 9 tests. Full suite 846 passed.
+

@@ -5,7 +5,7 @@
     Online:   Streamlit Community Cloud, entrypoint web/app.py, accounts in its Secrets box.
 
 Who sees what is decided by the login (web/auth.py): a buyer sees only the shop, the
-"reviewer" sees only the review queue (built in step 12.5). The shop is web/shop.py.
+"reviewer" sees only the review queue. The pages are web/shop.py and web/review.py.
 """
 
 import os
@@ -18,11 +18,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from web import auth  # noqa: E402
+from web import auth, paths  # noqa: E402
 
 st.set_page_config(page_title="Agent fraud guard: demo shop", page_icon="🛒")
 
 KEYS = ("GOOGLE_API_KEY", "FRAUD_API_URL", "FRAUD_API_KEY", "AGENT_MODEL")
+paths.use_web_logs()
 
 
 def load_keys() -> None:
@@ -109,8 +110,8 @@ def shop_page(login: auth.Login) -> None:
 
 def reviewer_page(login: auth.Login) -> None:
     auth.require_role(login, "reviewer")
-    st.title("Review queue")
-    st.info("The review queue comes in step 12.5.")
+    from web import review
+    review.page(login)
 
 
 def main() -> None:
