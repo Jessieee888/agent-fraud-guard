@@ -227,3 +227,5 @@ data/
 # Our own attack and benign texts for step 7 (no IEEE-CIS data): tracked
 !tests/data/
 logs/
+# Presenter notes for the live demo (script and Q&A cheat sheet): private, not part of the repo
+notes/

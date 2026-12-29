@@ -240,13 +240,23 @@ To look at the dashboard with 20 made-up orders (its own logs, real logs untouch
 uv run python scripts/dashboard_demo.py
 ```
 
+The live demo runs on its own logs (`logs/demo_live/`), so the real logs are untouched:
+
+```
+uv run python scripts/demo.py reset                     # empty the demo logs
+uv run python scripts/demo.py chat --buyer alice        # the real agent on the demo logs
+uv run python scripts/demo.py chat --buyer user --api-down   # fraud API unreachable: fail-closed
+uv run python scripts/demo.py dashboard                 # the dashboard on the demo logs
+uv run python scripts/demo.py summary                   # one line per fraud check
+```
+
 ### 6. Tests
 
 ```
 uv run pytest
 ```
 
-About 770 tests, with the stores and the real Model A in memory; no Gemini or Render needed.
+About 780 tests, with the stores and the real Model A in memory; no Gemini or Render needed.
 Tests that need the 5 real samples are skipped without the IEEE-CIS data.
 
 ### 7. Retrain (optional)
@@ -271,7 +281,7 @@ More commands (bad-store modes, injected texts, the attack runner):
 | `training/` | features, split, models, thresholds, explanations, Model B |
 | `notebooks/` | one notebook per training stage (01 to 10) |
 | `dashboard/` | the reviewer dashboard (Streamlit) |
-| `scripts/` | chat, review, reports, API check, attack and reasons runners |
+| `scripts/` | chat, review, reports, API check, attack and reasons runners, live demo |
 | `tests/` | tests, attack texts (`tests/data/`), results (`tests/results/`) |
 | `docs/` | `plan.md`, `decisions.md`, `limitations.md` |
 

@@ -126,7 +126,8 @@ def main():
         asyncio.run(chat(args.buyer))
     except (KeyboardInterrupt, EOFError):
         pass
-    print("\nBye. Tool calls: logs/tool_calls.jsonl, purchases: logs/purchases.jsonl")
+    from agent_payments import store_log, tool_log
+    print(f"\nBye. Tool calls: {tool_log.log_path()}, purchases: {store_log.log_path()}")
 
 
 if __name__ == "__main__":

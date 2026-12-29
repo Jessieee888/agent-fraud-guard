@@ -2133,7 +2133,40 @@ Rules written in notebook 04 (part 2) before running. Results:
   `pip install -r fraud_api/requirements.txt`, start
   `uvicorn fraud_api.main:app --host 0.0.0.0 --port $PORT`, environment `FRAUD_API_KEY` and
   `PYTHON_VERSION` = 3.12.10.
-- Left for Jesslyn: the part that needs her keys (a real chat purchase from a fresh clone).
+- Jesslyn's part, done 2026-12-29: cloned from GitHub (`1d2686b`), copied in her `.env`,
+  `uv sync --all-groups`, then a real chat purchase as alice (one 250 g coffee, Harbor
+  Goods): fraud check score 0.0227, allow, fingerprint `1bc8657b834a`, paid ($16.18). The
+  first check took 32.8 s because Render was asleep.
 - Small fix: the `create_checkout` docstring (sent to Gemini as the tool description) gave
   `mug_white` as an example cart line; no store sells a mug. Now `tshirt_m` (Harbor Goods).
   Harmless before (the store refuses unknown items), but an example the model could copy.
+
+## 2026-12-29: Live demo script (step 11.5)
+
+- Agreed with Jesslyn: a live demo on the call, no backup video (plan step 11 listed one).
+  Plan B instead: `scripts/dashboard_demo.py` (no Gemini or Render needed, made-up orders,
+  said as such). Seven parts in the presenter notes (`notes/demo.md`, git-ignored at
+  Jesslyn's request, with a Q&A cheat sheet: private presenter notes, not repo docs): normal purchase, burst held, reviewer
+  approves, approved re-order once, fail-closed, prompt injection, watchlist and feedback.
+  Fail-closed and injection were kept on purpose: they show the parts the protocols do not.
+- `scripts/demo.py` runs chat and the dashboard on `logs/demo_live/` (the 5 log env vars),
+  so rehearsals start empty and the real logs are untouched; `reset` deletes only that
+  folder. `--api-down` sets `FRAUD_API_URL` to `http://127.0.0.1:9` for that run only
+  (`chat.py` loads `.env` without overriding, so `.env` is not edited); the connection is
+  refused at once (measured 2.4 s), no 90 s wait.
+- Staged, like step 6.6: the orders were chosen by scoring them offline with the saved
+  Model A against an empty history (no IEEE-CIS data). Alice: coffee allow (0.023), black
+  phone case 5 minutes later allow (0.029), black headphones 20 to 120 s after the case
+  hold (0.18 to 0.19 at 20-60 s, 0.109 at 90-120 s); at 180 s only confirm (0.086), stated
+  in the script. The approved re-order scores 0.08 to 0.25 alone (never block) and the
+  approval makes it allow. Bob's first phone case allow (0.020). `tests/test_demo.py`
+  replays this plan so a model, threshold or velocity change that breaks the demo fails.
+- Model B on the demo orders: Alice's first coffee (0.606) and Bob's first phone case
+  (0.628) pass the watchlist line (0.594): tiny first orders are rare in IEEE-CIS train.
+  Alice's second order (0.537) does not. Kept as it is and said in the script: it shows
+  that B points at unusual orders, not fraud.
+- Gemini: flash-lite (about 500 requests a day, 15 a minute); the demo is about 50
+  requests. Part 2 sends two orders within a minute, close to the per-minute limit; the
+  script says what to do if it is too slow.
+- `scripts/chat.py` now prints the log paths it really used at exit (it always said
+  `logs/`, wrong for the demo folder).

@@ -141,6 +141,7 @@ Confirmed (run from the repo root):
 | Review held and appealed orders (a person, not the agent) | `uv run python scripts/review.py list` (also `list --all`, `show <ref>`, `approve <ref> --note "..."`, `reject <ref> --note "..."`) |
 | Flag rate and flag precision per day, plus the Model B watchlist numbers (read only) | `uv run python scripts/feedback_report.py` |
 | Model B watchlist of paid orders (a person, not the agent) | `uv run python scripts/review.py watch list` (also `list --all`, `show <ref>`, `mark <ref> [<ref>...] fraud\|fine --note "..."`) |
+| Live demo on its own logs, `logs/demo_live/` (presenter steps in `notes/demo.md`, git-ignored) | `uv run python scripts/demo.py reset`, then `demo.py chat --buyer alice` (add `--api-down` for the fail-closed part), `demo.py dashboard`, `demo.py summary` |
 | Reviewer dashboard (this computer only, port 8501) | `uv run streamlit run dashboard/app.py` (settings in `.streamlit/config.toml`: localhost only, no usage statistics) |
 | Rebuild the watchlist reference (only if Model B changes; needs the IEEE-CIS data) | `uv run python -m training.watch_reference` |
 | Run the prompt-injection attacks against the real agent (step 7.5) | `uv run python scripts/attack_run.py` (needs `GOOGLE_API_KEY` in `agent_payments/.env`; stores and fraud model run in memory; resumable; also `--only A01,U03`, `--runs 5`, `--rpm 12`, `--summary`, `--out FILE` for another results file, used for the 7.7 rerun) |
