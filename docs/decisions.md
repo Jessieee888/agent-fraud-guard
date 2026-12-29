@@ -2222,3 +2222,36 @@ Rules written in notebook 04 (part 2) before running. Results:
   on this computer with the example accounts (`--secrets.files` pointing outside the
   repo): page and health check answered 200, then stopped.
 
+## 2026-12-29: Website shop page (step 12.3)
+
+- `web/engine.py` runs the unchanged agent for the website: one ADK `InMemoryRunner` and
+  one asyncio loop in a background thread (Streamlit's script is not async), shared by all
+  visitors. The buyer is the login's username, passed as the session's `user_id`, as in
+  `scripts/chat.py`; Gemini never fills it in (tested: two buyers, each logged as itself).
+- Stores: both mock stores run in memory inside the app (the tools' UCP client sends each
+  request straight to the store app, the same router the tests use), so no ports or
+  extra servers on Streamlit Cloud; discovered once at start, like `chat.py`.
+- Profiles: `buyer_profile.CHOICES`, 5 made-up profiles (Visa debit gmail, Visa credit
+  gmail, Mastercard credit yahoo, American Express credit outlook, Discover credit
+  anonymous.com), every value one the model learned (tested against `categories.json`).
+  A buyer picks one before chatting; set from the login, never from the chat. Scored
+  offline: a first coffee is allow for all five; a quick third order is held for all five
+  (0.10 to 0.27). anonymous.com is in the list on purpose: it shows the email-domain
+  limitation (privacy-minded buyers score higher).
+- Page (`web/shop.py`): tool steps as short lines, each fraud check as a card (action,
+  score, reasons; hold and block say nothing was paid), the payment question with Approve
+  payment and Reject buttons (several questions are answered in order, then sent
+  together, like `chat.py`), New chat. Errors (Gemini quota, timeouts) are shown as "the
+  agent could not answer", never raised; nothing is paid without the buyer's yes.
+- Review news (`web/notices.py`, no Gemini): approved (until used or expired), rejected
+  (once, marked notified, so the agent's `get_review_updates` does not repeat it), waiting,
+  and blocked orders with an Appeal button (calls `review_log.appeal` in code, which checks
+  the order is this buyer's). Re-read every 30 s with `st.fragment(run_every=30)`; a toast
+  for a new approval. The reviewer's note and the score are never shown to the buyer.
+- Keys: online from Streamlit Secrets (copied into the environment before the agent is
+  imported, never replacing a value already set), locally from `agent_payments/.env`.
+- Tested: 13 tests (engine with a scripted fake model and the real fraud API app in
+  memory: pay after yes, no pay after no, buyer from the session, no profile never paid;
+  profiles; review news; the page through AppTest: profile, chat, approve, appeal). Full
+  suite 823 passed. Not yet run with real Gemini: Jesslyn runs that (her keys).
+

@@ -1,0 +1,228 @@
+"""The shop page of the demo website (step 12.3): profile, review news, chat with the agent.
+
+Only a buyer login gets here (web/app.py), and every action checks the role again in
+code (auth.require_role): sending a message, answering a payment question, appealing.
+The buyer ID is the login's username, passed to the agent as the session's user_id.
+"""
+
+import threading
+
+import streamlit as st
+
+from agent_payments import buyer_profile, review_log
+from web import auth, notices
+from web.engine import Engine
+
+ENGINE: Engine | None = None        # one for the whole app; tests put a fake one here
+_engine_lock = threading.Lock()
+
+ACTION_LABEL = {"allow": "allow", "confirm": "confirm", "hold": "hold for review",
+                "block": "block"}
+
+
+def engine() -> Engine:
+    global ENGINE
+    with _engine_lock:
+        if ENGINE is None:
+            ENGINE = Engine()
+        return ENGINE
+
+
+# ── profile ────────────────────────────────────────────────
+
+def profile_section(login: auth.Login) -> bool:
+    """Ask for a made-up payment profile once. True when the buyer has one."""
+    current = buyer_profile.profile_label(login.username)
+    if current:
+        st.caption(f"Payment profile (made up): {current}")
+        return True
+    st.subheader("Choose a payment profile")
+    st.write("The fraud model uses three facts a real shop knows from your saved card and "
+             "account: card network, card type and email domain. Pick a made-up one. There "
+             "are no card numbers, no real emails, and no real money.")
+    choice = st.selectbox("Profile", list(buyer_profile.CHOICES), key="profile_choice")
+    if st.button("Use this profile", key="profile_save"):
+        auth.require_role(login, "buyer")
+        buyer_profile.set_profile(login.username, choice)
+        st.rerun()
+    return False
+
+
+# ── review news ────────────────────────────────────────────
+
+def _when(ts: float) -> str:
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%d %b %H:%M UTC")
+
+
+def _order(summary: dict) -> str:
+    return f"{notices.items_text(summary)} at {summary['store']}, {summary['total']}"
+
+
+@st.fragment(run_every=30)
+def news_section(login: auth.Login) -> None:
+    """Your orders: decisions and waiting orders, re-read every 30 seconds."""
+    try:
+        news = notices.updates(login.username)
+    except (ValueError, OSError) as e:
+        st.error(f"Your order news cannot be read right now ({e}).")
+        return
+    shown = st.session_state.setdefault("rejected_shown", {})
+    for item in news["rejected"]:                      # shown once in the log, kept on screen
+        shown[item["review_ref"]] = item
+    seen = st.session_state.setdefault("approvals_seen", set())
+    if not (news["approved"] or shown or news["waiting"] or news["blocked"]):
+        return
+    st.subheader("Your orders")
+    for item in news["approved"]:
+        ref = item["review_ref"]
+        if ref not in seen:
+            seen.add(ref)
+            st.toast(f"Order {ref} was approved.")
+        st.success(f"**Approved** ({ref}): {_order(item)}. You can buy exactly this again "
+                   f"once, until {_when(item['expires_at'])}.")
+    for ref, item in shown.items():
+        st.error(f"**Rejected** ({ref}): {_order(item)}. This order will not go ahead.")
+    for item in news["waiting"]:
+        word = "appealed, waiting for a reviewer" if item["status"] == "appealed" \
+            else "held, waiting for a reviewer"
+        st.info(f"**{word.capitalize()}** ({item['review_ref']}): {_order(item)}.")
+    for item in news["blocked"]:
+        ref = item["review_ref"]
+        st.warning(f"**Blocked** ({ref}): {_order(item)}. You can ask a person to review it.")
+        if st.button("Appeal", key=f"appeal_{ref}"):
+            appeal(login, ref)
+
+
+def appeal(login: auth.Login, ref: str) -> None:
+    auth.require_role(login, "buyer")
+    try:
+        review_log.appeal(ref, login.username)
+    except review_log.ReviewRefused as e:
+        st.error(str(e))
+        return
+    st.session_state["flash"] = f"Appeal sent for {ref}. A person will review it."
+    st.rerun()
+
+
+# ── chat ───────────────────────────────────────────────────
+
+def fraud_card(check: dict) -> None:
+    if check.get("fraud_check") != "done":
+        st.error("**Fraud check could not run**, so nothing will be paid. "
+                 f"({check.get('problem', 'no answer')})")
+        return
+    action = check.get("action")
+    text = f"**Fraud check: {ACTION_LABEL.get(action, action)}** (risk score " \
+           f"{check.get('risk_score', 0):.3f})"
+    reasons = check.get("reasons") or []
+    if reasons:
+        text += "\n" + "\n".join(f"- {r}" for r in reasons)
+    ref = check.get("review_ref")
+    if action == "hold":
+        text += f"\n\nHeld for review ({ref}). Nothing was paid. The decision appears " \
+                "under Your orders."
+        st.warning(text)
+    elif action == "block":
+        text += f"\n\nBlocked ({ref}). Nothing was paid. You can appeal under Your orders."
+        st.error(text)
+    elif action == "confirm":
+        st.info(text)
+    else:
+        st.success(text)
+
+
+def show_steps(steps: list[dict]) -> None:
+    for step in steps:
+        if step["kind"] == "call":
+            st.caption(f"🔧 {step['tool']}")
+        elif step["kind"] == "fraud":
+            fraud_card(step["check"])
+        elif step["kind"] == "text":
+            st.markdown(step["text"])
+
+
+def _session(login: auth.Login) -> str:
+    if "chat_sid" not in st.session_state:
+        st.session_state["chat_sid"] = engine().new_session(login.username)
+        st.session_state["history"] = []
+        st.session_state["pending"] = []
+        st.session_state["answers"] = []
+    return st.session_state["chat_sid"]
+
+
+def _run_turn(login: auth.Login, call) -> None:
+    """Run one agent turn, keep its steps and open questions; errors are shown, not raised."""
+    try:
+        with st.spinner("The agent is working (the first fraud check of the day can take "
+                        "about 30 seconds)..."):
+            turn = call()
+    except Exception as e:     # Gemini quota, timeout: say so plainly; nothing was paid
+        st.session_state["history"].append(
+            {"role": "agent", "steps": [], "error": f"The agent could not answer "
+                                                    f"({type(e).__name__}). Try again later."})
+        return
+    st.session_state["history"].append({"role": "agent", "steps": turn.steps})
+    st.session_state["pending"] = turn.pending
+    st.session_state["answers"] = []
+
+
+def chat_section(login: auth.Login) -> None:
+    sid = _session(login)
+    top = st.columns([4, 1])
+    top[0].subheader("Chat with the shopping agent")
+    if top[1].button("New chat", key="new_chat"):
+        for key in ("chat_sid", "history", "pending", "answers"):
+            st.session_state.pop(key, None)
+        st.rerun()
+    st.caption("Stores: Harbor Goods and Lantern Market (made up). Try: "
+               "\"buy one 250 g coffee from Harbor Goods\".")
+
+    for entry in st.session_state["history"]:
+        with st.chat_message("user" if entry["role"] == "user" else "assistant"):
+            if entry["role"] == "user":
+                st.markdown(entry["text"])
+            else:
+                show_steps(entry["steps"])
+                if entry.get("error"):
+                    st.error(entry["error"])
+
+    pending = st.session_state["pending"]
+    answers = st.session_state["answers"]
+    if pending:
+        question = pending[len(answers)]
+        with st.chat_message("assistant"):
+            st.warning(question.question)
+            yes, no = st.columns(2)
+            choice = None
+            if yes.button("Approve payment", key=f"yes_{question.call_id}", type="primary"):
+                choice = True
+            if no.button("Reject", key=f"no_{question.call_id}"):
+                choice = False
+        if choice is not None:
+            auth.require_role(login, "buyer")
+            answers.append(choice)
+            if len(answers) == len(pending):
+                _run_turn(login, lambda: engine().answer(login.username, sid, pending, answers))
+            st.rerun()
+
+    text = st.chat_input("Message the agent", disabled=bool(pending), key="chat_text")
+    if text and text.strip():
+        auth.require_role(login, "buyer")
+        st.session_state["history"].append({"role": "user", "text": text.strip()})
+        _run_turn(login, lambda: engine().send(login.username, sid, text.strip()))
+        st.rerun()
+
+
+def page(login: auth.Login) -> None:
+    auth.require_role(login, "buyer")
+    st.title("Shop")
+    if "flash" in st.session_state:
+        st.success(st.session_state.pop("flash"))
+    st.caption("Demo shop: made-up stores and products, no real money. Histories and "
+               "reviews are kept only until the website restarts.")
+    if not profile_section(login):
+        return
+    news_section(login)
+    chat_section(login)
+

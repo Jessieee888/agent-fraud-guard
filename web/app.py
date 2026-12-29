@@ -5,10 +5,10 @@
     Online:   Streamlit Community Cloud, entrypoint web/app.py, accounts in its Secrets box.
 
 Who sees what is decided by the login (web/auth.py): a buyer sees only the shop, the
-"reviewer" sees only the review queue. The shop is built in step 12.3, the review queue
-in 12.5.
+"reviewer" sees only the review queue (built in step 12.5). The shop is web/shop.py.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -21,6 +21,24 @@ if str(ROOT) not in sys.path:
 from web import auth  # noqa: E402
 
 st.set_page_config(page_title="Agent fraud guard: demo shop", page_icon="🛒")
+
+KEYS = ("GOOGLE_API_KEY", "FRAUD_API_URL", "FRAUD_API_KEY", "AGENT_MODEL")
+
+
+def load_keys() -> None:
+    """Keys for the agent, before it is imported (the model name is read at import).
+
+    Online they come from Streamlit Secrets; locally from agent_payments/.env, like
+    scripts/chat.py. A value already in the environment is never replaced. Never shown.
+    """
+    try:
+        for key in KEYS:
+            if key in st.secrets:
+                os.environ.setdefault(key, str(st.secrets[key]))
+    except FileNotFoundError:
+        pass
+    from dotenv import load_dotenv
+    load_dotenv(ROOT / "agent_payments" / ".env", override=False)
 
 
 @st.cache_resource
@@ -73,8 +91,9 @@ def header(login: auth.Login) -> None:
 
 def shop_page(login: auth.Login) -> None:
     auth.require_role(login, "buyer")
-    st.title("Shop")
-    st.info("The shop comes in step 12.3.")
+    load_keys()
+    from web import shop
+    shop.page(login)
 
 
 def reviewer_page(login: auth.Login) -> None:

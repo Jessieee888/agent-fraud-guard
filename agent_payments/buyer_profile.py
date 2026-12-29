@@ -35,6 +35,30 @@ PROFILES = {
 }
 
 
+# Made-up profiles a website buyer picks from (step 12.3). Same three facts, same rules.
+CHOICES = {
+    "Visa debit, gmail.com": BuyerProfile("visa", "debit", "gmail.com"),
+    "Visa credit, gmail.com": BuyerProfile("visa", "credit", "gmail.com"),
+    "Mastercard credit, yahoo.com": BuyerProfile("mastercard", "credit", "yahoo.com"),
+    "American Express credit, outlook.com": BuyerProfile("american express", "credit", "outlook.com"),
+    "Discover credit, anonymous.com": BuyerProfile("discover", "credit", "anonymous.com"),
+}
+
+
+def set_profile(buyer_id: str, choice: str) -> None:
+    """Give a website buyer one of CHOICES (by its label). An unknown label raises KeyError.
+
+    The website calls this from the login (the buyer ID), never from what Gemini says.
+    """
+    PROFILES[buyer_id] = CHOICES[choice]
+
+
+def profile_label(buyer_id: str) -> str | None:
+    """The CHOICES label of this buyer's profile, or None if it is not one of them."""
+    profile = PROFILES.get(buyer_id)
+    return next((label for label, p in CHOICES.items() if p == profile), None)
+
+
 class UnknownBuyer(Exception):
     """The session's buyer has no profile, so they cannot be checked or pay."""
 
