@@ -2369,3 +2369,28 @@ Rules written in notebook 04 (part 2) before running. Results:
   the line and column, never a value. Link added to the README. Still to check online: a
   purchase, a hold approved by the reviewer, privacy (Sharing: only invited people), and
   whether a push restarts the app and wipes its data.
+
+## 2026-12-31: Online checks of the website (step 12.7)
+
+Done by Jesslyn on the deployed app, 2026-12-30 and 2026-12-31:
+
+- Privacy: passed. A private (incognito) window is asked to sign in; only invited
+  people can open the app.
+- Purchase: the first two coffee checks failed with "HTTP 502" from the fraud API.
+  Fail-closed worked: the agent stopped and nothing was paid. Render showed the service
+  Live; `scripts/check_api.py --wake-only` got `/health: 502 in 0.4 s`, and a full
+  `check_api.py` run about two minutes later passed all 5 samples (same scores, model and
+  thresholds, wrong key refused). So Render itself answered 502 for a short time (most
+  likely while the free service was waking up), not a wrong URL in Secrets. After that
+  the coffee purchase worked. Not changed: `fraud_client` still treats a 502 as a failure
+  at once (no retry); a retry for 502/503/504 within the 90 s timeout was proposed and
+  left out. Before a demo: wake Render and run `check_api.py` once.
+- Hold and approval: passed. A phone case then headphones within a minute were held;
+  the reviewer approved on the reviewer page; the buyer saw "Approved"; the re-order of
+  the same items was allowed and paid.
+- Push: a push of docs-only changes (README, CLAUDE.md, decisions) to `main` kept the
+  website's data (the held order was still on the reviewer page). Not certain the app
+  reloaded, since nothing visible changed. Not tested: a change to
+  `web/requirements.txt` (reinstalls packages, probably a restart, which would wipe
+  `logs/web/`). Still wiped by: a reboot, 12 h without visitors (sleep), and the
+  reviewer's Reset. On demo day: do not push.
