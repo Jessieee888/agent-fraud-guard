@@ -1,11 +1,12 @@
-"""The reviewer page of the demo website (step 12.5): review queue, fraud checks, feedback.
+"""The reviewer page of the demo website (step 12.5): review queue, fraud checks, Model B
+watchlist (step 12.8), feedback.
 
 Only the "reviewer" login gets here (web/app.py), and every action checks the role again
-in code: approve, reject, reset. It reads and writes the website's own logs (logs/web/
-on the server), never the logs on Jesslyn's computer.
+in code: approve, reject, mark fraud or fine, reset. It reads and writes the website's own
+logs (logs/web/ on the server), never the logs on Jesslyn's computer.
 
-Not here: the Model B watchlist. It needs LightGBM and scikit-learn, which the website
-does not install (the model runs on Render); it stays in the local dashboard.
+The watchlist runs the frozen Model B on the website itself (LightGBM and scikit-learn
+from the "watchlist" dependency group); Model A still runs on Render.
 """
 
 import io
@@ -32,6 +33,16 @@ def decide(login: auth.Login, ref: str, decision: str, note: str) -> None:
         review_log.decide(ref, decision, note)
         st.session_state["flash"] = f"{ref} {decision}. The buyer sees it on their page."
     except review_log.ReviewRefused as e:
+        st.session_state["flash_error"] = f"{ref}: refused, {e}"
+    st.rerun()
+
+
+def mark(login: auth.Login, ref: str, verdict: str, note: str) -> None:
+    auth.require_role(login, "reviewer")
+    try:
+        watchlist.mark([ref], verdict, note)
+        st.session_state["flash"] = f"{ref} marked {verdict}."
+    except watchlist.WatchRefused as e:
         st.session_state["flash_error"] = f"{ref}: refused, {e}"
     st.rerun()
 
@@ -65,9 +76,10 @@ def logs_zip(login: auth.Login) -> bytes:
 
 
 def download_section(login: auth.Login) -> None:
-    st.caption("Download the website's logs (orders, fraud checks, reviews) as a zip, for "
-               "example before the website sleeps and starts empty. To look at them in the "
-               "local dashboard, unzip into a folder and point the log paths at it.")
+    st.caption("Download the website's logs (orders, fraud checks, reviews, watchlist "
+               "marks) as a zip, for example before the website sleeps and starts empty. "
+               "To look at them in the local dashboard, unzip into a folder and point the "
+               "log paths at it.")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")
     st.download_button("Download logs (zip)", data=logs_zip(login),
                        file_name=f"website_logs_{stamp}.zip", mime="application/zip",
@@ -125,6 +137,58 @@ def checks_tab(rows: list[dict]) -> None:
         st.json(r["fields"] or {})
 
 
+def watch_tab(login: auth.Login, listed: list[dict]) -> None:
+    st.caption("Paid orders Model A allowed or confirmed whose Model B score is at or above "
+               "the line only 3.5% of B's training orders reach. Model B is not deployed: it "
+               "never stops an order. Marking fraud or fine is recorded only (the order is "
+               "already paid); it shows in the Feedback tab. B's reasons describe the order; "
+               "they are not an exact breakdown of B's score.")
+    show_marked = st.toggle("Show marked orders too", key="w_marked")
+    shown = [o for o in listed if show_marked or o["verdict"] is None]
+    if not shown:
+        st.info("Nothing on the watchlist." if not listed else "Every listed order is marked.")
+    for order in shown:
+        ref = order["ref"]
+        with st.container(border=True):
+            st.markdown(f"**{ref}** · {order['verdict'] or 'unmarked'} · buyer "
+                        f"**{order['buyer_id']}** · ${order['amount'] / 100:,.2f} at "
+                        f"{data.store_name(order['merchant_url'])}: "
+                        f"{data.items_text(order['items'])}")
+            st.write(f"Model A {order['action']} (score {order['a_score']:.3f}); Model B "
+                     f"{order['b_score']:.3f}, {watchlist.percent(order['b_share'])} of "
+                     f"training orders score this high or higher. "
+                     f"Checked {data.when(order['ts_epoch'])}.")
+            for reason in order["reasons"][:3]:
+                st.write(f"- {reason['text']}")
+            with st.expander("All B reasons"):
+                for reason in order["reasons"]:
+                    st.write(f"- {reason['text']}")
+            if order["verdict"] is None:
+                note = st.text_input("Note (internal)", key=f"wnote_{ref}")
+                fraud, fine = st.columns(2)
+                if fraud.button("Fraud", key=f"fraud_{ref}"):
+                    mark(login, ref, "fraud", note)
+                if fine.button("Fine", key=f"fine_{ref}"):
+                    mark(login, ref, "fine", note)
+            elif order["note"]:
+                st.write(f"Note: {order['note']}")
+
+
+def watch_numbers() -> None:
+    st.subheader("Model B watchlist")
+    st.caption("Per day of the check: paid orders B looked at, how many passed its line, and "
+               "of those marked, the share marked fraud.")
+    watch_days = feedback.watch_summary()
+    if not watch_days:
+        st.info("No paid orders for B to look at yet.")
+        return
+    st.dataframe(pd.DataFrame([{
+        "day": day, "paid orders B saw": d["scored"], "on list": d["on_list"],
+        "list rate": pct(d["list_rate"]), "fraud": d["fraud"], "fine": d["fine"],
+        "unmarked": d["unmarked"], "share fraud": pct(d["fraud_share"])}
+        for day, d in watch_days.items()]), hide_index=True)
+
+
 def feedback_tab() -> None:
     rates = feedback.flag_rates()
     precision = feedback.flag_precision()
@@ -150,12 +214,13 @@ def feedback_tab() -> None:
             "approved": t["approved"], "pending": t["pending"],
             "precision": pct(t["precision"]), "blocks": t["blocks"]}
             for day, t in precision["days"].items()]), hide_index=True)
+    watch_numbers()
 
 
 def reset_section(login: auth.Login) -> None:
     with st.expander("Reset the demo"):
-        st.write("Deletes every order, fraud check and review on this website, so the demo "
-                 "starts empty. Accounts and today's limits stay.")
+        st.write("Deletes every order, fraud check, review and watchlist mark on this "
+                 "website, so the demo starts empty. Accounts and today's limits stay.")
         sure = st.checkbox("Yes, delete all orders and reviews", key="reset_sure")
         if st.button("Reset demo", key="reset", disabled=not sure):
             removed = reset_logs(login)
@@ -176,14 +241,19 @@ def page(login: auth.Login) -> None:
     try:
         rows = data.checks()
         waiting = data.queue()
+        listed = watchlist.watchlist()
     except ValueError as e:            # a broken log: say so, never guess
         st.error(f"Cannot read the logs: {e}")
         return
-    queue, checks, numbers = st.tabs([f"Waiting ({len(waiting)})", "Fraud checks", "Feedback"])
+    unmarked = sum(o["verdict"] is None for o in listed)
+    queue, checks, watch, numbers = st.tabs(
+        [f"Waiting ({len(waiting)})", "Fraud checks", f"Watchlist ({unmarked})", "Feedback"])
     with queue:
         queue_tab(login, waiting)
     with checks:
         checks_tab(rows)
+    with watch:
+        watch_tab(login, listed)
     with numbers:
         feedback_tab()
     download_section(login)

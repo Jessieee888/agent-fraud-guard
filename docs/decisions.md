@@ -2394,3 +2394,34 @@ Done by Jesslyn on the deployed app, 2026-12-30 and 2026-12-31:
   `web/requirements.txt` (reinstalls packages, probably a restart, which would wipe
   `logs/web/`). Still wiped by: a reboot, 12 h without visitors (sleep), and the
   reviewer's Reset. On demo day: do not push.
+
+## 2026-12-31: Model B watchlist on the website (step 12.8)
+
+- Jesslyn asked for the watchlist on the website too (it was local only, step 12.5, to
+  keep the website light). The reviewer page gets a fourth tab, "Watchlist (n unmarked)",
+  the same as the local dashboard's: each listed paid order with buyer, items, total,
+  Model A's action and score, Model B's score and share of training orders that high, B's
+  top 3 reasons (all in an expander), a note and Fraud / Fine buttons. "Show marked
+  orders too" shows the verdicts. The Feedback tab adds the per-day watchlist numbers.
+- Same rules as step 10.3: paid, final action allow or confirm, not an approved re-order,
+  B score at or above the 3.5% line, no cap. B is the frozen `model_b.joblib`, never refit,
+  and still never stops an order. Verdicts go to `logs/web/watchlist.jsonl` (once per
+  order), included in the download and the reset. Marking checks the reviewer role in code
+  (`web/review.mark`), like approve and reject.
+- Libraries: a new dependency group `watchlist = ["lightgbm", "scikit-learn"]` in
+  `pyproject.toml` (not the whole training group: no shap, jupyter or optuna). `uv lock`
+  changed no versions; `web/requirements.txt` re-exported with `--group dashboard --group
+  watchlist`. On Python 3.12 that gives scikit-learn 1.10.0 and LightGBM 4.7.0, the
+  versions Model B and Model A were saved with (rule 9).
+- Memory, measured in a clean Python 3.12 venv with only `web/requirements.txt`: 182 MB
+  after the website's imports, 272 MB with Model B loaded (Streamlit Cloud gives at least
+  690 MB).
+- Pushing the new requirements makes Streamlit reinstall packages, which probably restarts
+  the app and wipes `logs/web/`: pushed now, not near the demo.
+- What the verdicts can and cannot tell: B's precision on the orders it lists (from
+  reviewers, not chargebacks) and which reasons lead to "fine"; not its recall (unlisted
+  fraud is never marked). On the website the marks come from demo visitors. Nothing
+  retrains automatically.
+- Tested: 3 new tests (the tab lists and marks a paid unusual order, a marked order cannot
+  be marked again, the Feedback tab shows the numbers), and the buyer-cannot-mark and
+  reset tests extended. Full suite 860 passed.

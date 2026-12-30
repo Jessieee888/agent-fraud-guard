@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from agent_payments import check_log, review_log, store_log
+from agent_payments import check_log, review_log, store_log, watchlist
 from web import auth, limits, notices, paths, review, shop
 
 APP = str(Path(__file__).resolve().parents[1] / "web" / "app.py")
@@ -33,6 +33,22 @@ def held(buyer="maya", checkout="chk_1", action="hold"):
     return ref
 
 
+ODD = dict(amount=3000.0, count_1h=6, count_24h=12, secs_since_prev=30.0,
+           mean_prev_amount=20.0, card_network="discover", card_type="credit",
+           email_domain="protonmail.com")
+
+
+def paid_unusual(buyer="maya", checkout="chk_9"):
+    """A paid order Model A allowed that Model B finds unusual (on the watchlist)."""
+    items = [{"variant_id": "phone", "product": "Phone", "quantity": 3}]
+    check_log.record(buyer_id=buyer, merchant_url=HARBOR, checkout_id=checkout,
+                     fraud_check="done", items=items, amount=300000, score=0.03,
+                     model_action="allow", rule_hits=[], action="allow", fields=ODD)
+    store_log.record("completed", buyer_id=buyer, merchant_url=HARBOR,
+                     checkout_id=checkout, items=items, amount=300000)
+    return watchlist.ref_for(buyer, HARBOR, checkout)
+
+
 def reviewer_page():
     at = AppTest.from_file(APP, default_timeout=30)
     for key, value in SECRETS.items():
@@ -50,7 +66,8 @@ def test_empty_page():
     at = reviewer_page()
     assert not at.exception
     assert at.title[0].value == "Review queue"
-    assert [t.label for t in at.tabs] == ["Waiting (0)", "Fraud checks", "Feedback"]
+    assert [t.label for t in at.tabs] == ["Waiting (0)", "Fraud checks", "Watchlist (0)",
+                                          "Feedback"]
     assert any(i.value == "Nothing needs a decision." for i in at.info)
 
 
@@ -93,8 +110,47 @@ def test_fraud_checks_and_feedback_tabs_show_the_check():
     assert at.dataframe                                        # checks, flag rate, precision
 
 
+def test_watchlist_tab_lists_the_paid_unusual_order_and_marks_it():
+    ref = paid_unusual()
+    at = reviewer_page()
+    assert not at.exception
+    assert at.tabs[2].label == "Watchlist (1)"
+    assert any(ref in m.value and "maya" in m.value for m in at.markdown)
+    at.text_input(key=f"wnote_{ref}").input("3 phones, checked with buyer")
+    at.button(key=f"fraud_{ref}").click()
+    at.run()
+    assert not at.exception
+    marked = {o["ref"]: o for o in watchlist.watchlist()}[ref]
+    assert (marked["verdict"], marked["note"]) == ("fraud", "3 phones, checked with buyer")
+    assert at.tabs[2].label == "Watchlist (0)"
+    assert any(f"{ref} marked fraud" in s.value for s in at.success)
+
+
+def test_a_marked_order_cannot_be_marked_again():
+    ref = paid_unusual()
+    watchlist.mark([ref], "fine")
+    at = reviewer_page()
+    at.toggle(key="w_marked").set_value(True)
+    at.run()
+    assert not at.exception
+    assert not [b for b in at.button if b.key in (f"fraud_{ref}", f"fine_{ref}")]
+    with pytest.raises(watchlist.WatchRefused):
+        watchlist.mark([ref], "fraud")
+    review.mark(REVIEWER, ref, "fraud", "")      # the page's call: refused, nothing written
+    assert {o["ref"]: o for o in watchlist.watchlist()}[ref]["verdict"] == "fine"
+    assert len(watchlist.log_path().read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_feedback_tab_shows_the_watchlist_numbers():
+    paid_unusual()
+    at = reviewer_page()
+    assert not at.exception
+    assert any(h.value == "Model B watchlist" for h in at.subheader)
+
+
 def test_reset_needs_the_checkbox_and_deletes_only_the_logs():
     held()
+    watchlist.mark([paid_unusual()], "fine")
     shop.USAGE.take("maya", limits.Limits())
     used = shop.USAGE.left("maya", limits.Limits())
     at = reviewer_page()
@@ -105,6 +161,7 @@ def test_reset_needs_the_checkbox_and_deletes_only_the_logs():
     at.run()
     assert not at.exception
     assert not review_log.log_path().exists() and not store_log.log_path().exists()
+    assert not watchlist.log_path().exists()
     assert any("Demo reset" in s.value for s in at.success)
     assert shop.USAGE.left("maya", limits.Limits()) == used    # limits are not reset
 
@@ -132,6 +189,10 @@ def test_a_buyer_cannot_review_or_reset():
     with pytest.raises(auth.NotAllowed):
         review.decide(BUYER, ref, "approved", "")
     assert review_log.get(ref)["status"] == "pending"
+    watched = paid_unusual()
+    with pytest.raises(auth.NotAllowed):
+        review.mark(BUYER, watched, "fine", "")
+    assert not watchlist.log_path().exists()
 
 
 # ── the website's own log folder ───────────────────────────

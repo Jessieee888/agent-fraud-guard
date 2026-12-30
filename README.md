@@ -269,12 +269,13 @@ The same agent, stores and fraud check as a private website on Streamlit Communi
   Approve or Reject for every payment, review news (approved, rejected, waiting, appeal a
   block) re-checked every 30 s, and the Gemini time of each turn.
 - **Reviewer:** approve or reject held orders with an internal note, all fraud checks
-  with SHAP reasons, flag rate and precision, download the logs, reset the demo.
+  with SHAP reasons, the Model B watchlist (mark paid orders fraud or fine), flag rate,
+  flag precision and the watchlist's share marked fraud, download the logs, reset the demo.
+  Model B runs on the website itself (frozen, never refit); Model A stays on Render.
 - **Limits:** per UTC day, 40 messages for the whole site, 15 per buyer, 15 paid orders,
   500 characters per message (changeable in Secrets).
 - **Temporary data:** orders and reviews live on Streamlit's server and are wiped when the
-  website restarts (after 12 h without visitors). The Model B watchlist is not on the
-  website (it needs LightGBM, which the website does not install).
+  website restarts (after 12 h without visitors), and probably when its packages change.
 
 Run it locally (accounts in `.streamlit/secrets.toml`, git-ignored; format in
 `web/secrets.example.toml`; it writes its own logs in `logs/web/`):
@@ -314,7 +315,7 @@ More commands (bad-store modes, injected texts, the attack runner):
 | `training/` | features, split, models, thresholds, explanations, Model B |
 | `notebooks/` | one notebook per training stage (01 to 10) |
 | `dashboard/` | the reviewer dashboard (Streamlit, local) |
-| `web/` | the private demo website: logins, shop, reviewer page, limits |
+| `web/` | the private demo website: logins, shop, reviewer page (with the Model B watchlist), limits |
 | `scripts/` | chat, review, reports, API check, attack and reasons runners, live demo |
 | `tests/` | tests, attack texts (`tests/data/`), results (`tests/results/`) |
 | `docs/` | `plan.md`, `decisions.md`, `limitations.md` |

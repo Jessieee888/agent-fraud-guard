@@ -55,6 +55,11 @@ training = [
     { name = "shap", version = "0.51.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "shap", version = "0.54.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
+watchlist = [
+    { name = "lightgbm" },
+    { name = "scikit-learn", version = "1.9.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scikit-learn", version = "1.10.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -79,6 +84,10 @@ training = [
     { name = "pandas" },
     { name = "scikit-learn" },
     { name = "shap" },
+]
+watchlist = [
+    { name = "lightgbm" },
+    { name = "scikit-learn" },
 ]
 
 [[package]]

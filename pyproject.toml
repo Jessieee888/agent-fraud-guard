@@ -17,6 +17,8 @@ dependencies = [
 [dependency-groups]
 dev = ["pytest"]
 dashboard = ["streamlit"]
+# Model B watchlist on the demo website (step 12.8): runs the frozen Model B
+watchlist = ["lightgbm", "scikit-learn"]
 training = [
     "pandas",
     "scikit-learn",
