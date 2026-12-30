@@ -12,6 +12,12 @@ for this buyer. That is the gap this project fills.
 > All model numbers below describe the IEEE-CIS dataset (2019 card payments), not the mock
 > store in this repo. They are reported as they came out, including the weak ones.
 
+**Try it online:** [agent-fraud-guard-demo.streamlit.app](https://agent-fraud-guard-demo.streamlit.app/)
+(invite only: sign in with the email you were invited with, then log in with the username
+and password you were given). Buyers shop with the real agent and fraud check; the
+`reviewer` login sees and decides held orders. Made-up stores and products, no real money;
+daily limits keep it inside the free Gemini quota. See [Demo website](#demo-website).
+
 **Contents:** [How it works](#how-it-works) ·
 [Results](#results) · [How to run it](#how-to-run-it) · [Repository map](#repository-map) ·
 [Limitations](#limitations) · [Next steps](#next-steps) · [Credits](#credits)
@@ -250,13 +256,40 @@ uv run python scripts/demo.py dashboard                 # the dashboard on the d
 uv run python scripts/demo.py summary                   # one line per fraud check
 ```
 
+### Demo website
+
+The same agent, stores and fraud check as a private website on Streamlit Community Cloud
+(free): [agent-fraud-guard-demo.streamlit.app](https://agent-fraud-guard-demo.streamlit.app/).
+
+- **Access:** only invited emails can open it (Streamlit's sign-in). Inside, two roles,
+  enforced in code: buyers (one account per person, own purchase history, pick a made-up
+  payment profile) see only the shop; `reviewer` sees only the review queue. A buyer
+  cannot review and the reviewer cannot buy.
+- **Shop:** chat with the agent, each step and fraud-check card shown as it happens,
+  Approve or Reject for every payment, review news (approved, rejected, waiting, appeal a
+  block) re-checked every 30 s, and the Gemini time of each turn.
+- **Reviewer:** approve or reject held orders with an internal note, all fraud checks
+  with SHAP reasons, flag rate and precision, download the logs, reset the demo.
+- **Limits:** per UTC day, 40 messages for the whole site, 15 per buyer, 15 paid orders,
+  500 characters per message (changeable in Secrets).
+- **Temporary data:** orders and reviews live on Streamlit's server and are wiped when the
+  website restarts (after 12 h without visitors). The Model B watchlist is not on the
+  website (it needs LightGBM, which the website does not install).
+
+Run it locally (accounts in `.streamlit/secrets.toml`, git-ignored; format in
+`web/secrets.example.toml`; it writes its own logs in `logs/web/`):
+
+```
+uv run streamlit run web/app.py --server.address localhost
+```
+
 ### 6. Tests
 
 ```
 uv run pytest
 ```
 
-About 780 tests, with the stores and the real Model A in memory; no Gemini or Render needed.
+About 860 tests, with the stores and the real Model A in memory; no Gemini or Render needed.
 Tests that need the 5 real samples are skipped without the IEEE-CIS data.
 
 ### 7. Retrain (optional)
@@ -280,7 +313,8 @@ More commands (bad-store modes, injected texts, the attack runner):
 | `fraud_api/` | the FastAPI service and its model files (`artifacts/`) |
 | `training/` | features, split, models, thresholds, explanations, Model B |
 | `notebooks/` | one notebook per training stage (01 to 10) |
-| `dashboard/` | the reviewer dashboard (Streamlit) |
+| `dashboard/` | the reviewer dashboard (Streamlit, local) |
+| `web/` | the private demo website: logins, shop, reviewer page, limits |
 | `scripts/` | chat, review, reports, API check, attack and reasons runners, live demo |
 | `tests/` | tests, attack texts (`tests/data/`), results (`tests/results/`) |
 | `docs/` | `plan.md`, `decisions.md`, `limitations.md` |
@@ -300,8 +334,10 @@ The full list, with numbers, is in [`docs/limitations.md`](docs/limitations.md).
   deterministic. The keyword scanner misses paraphrases and other languages.
 - **AP2 is demo-grade.** Mandates are signed with a local key, with no real credential
   provider; the payment is the codelab's demo card.
-- **The reviewer is the developer.** Feedback numbers show the mechanism, not model quality.
-  The dashboard is local, with no login.
+- **The reviewer is the developer** (or, on the demo website, the invited visitors).
+  Feedback numbers show the mechanism, not model quality. The local dashboard has no login.
+- **The demo website is a demo.** Invite only, passwords in Streamlit Secrets, data wiped on
+  restart, limits kept in memory; not a production login or database.
 - **Free hosting.** Render sleeps when idle; if the API is down, no purchase goes through
   (fail-closed, by design).
 - **The data is for non-commercial use** (competition rules). The models are a demonstration,
@@ -319,7 +355,8 @@ The full list, with numbers, is in [`docs/limitations.md`](docs/limitations.md).
 - Graph methods to find fraud rings and split merged identities; not possible with IEEE-CIS's
   coarse links or an agent checkout.
 - An autoencoder as a second anomaly model (TensorFlow does not fit the free tier).
-- A small demo website for buyers, with an access code and a daily limit.
+- Demo website: a shared database (orders kept across restarts, one place for the local
+  and online logs) and per-person sign-in with Google for real reviewer accounts.
 
 ---
 

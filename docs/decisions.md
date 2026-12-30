@@ -2362,4 +2362,10 @@ Rules written in notebook 04 (part 2) before running. Results:
   `scripts/demo.py`). Checked: the dashboard started that way listens on 127.0.0.1 only.
   `gatherUsageStats = false` and port 8501 stay. Plain `uv run streamlit run ...` without
   the flag would now listen on the whole network, as Streamlit does by default.
-
+- Deployed by Jesslyn on 2026-12-30: https://agent-fraud-guard-demo.streamlit.app/
+  (repo `main`, entrypoint `web/app.py`, Python 3.12, keys and accounts in the app's
+  Secrets). The first Secrets text failed with a TOML "invalid value" at line 1: values
+  copied from `.env` had no quotes; checked for her by parsing the file and reporting only
+  the line and column, never a value. Link added to the README. Still to check online: a
+  purchase, a hold approved by the reviewer, privacy (Sharing: only invited people), and
+  whether a push restarts the app and wipes its data.
