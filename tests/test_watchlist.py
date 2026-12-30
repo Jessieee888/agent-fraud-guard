@@ -295,3 +295,69 @@ def test_a_paid_order_through_the_tools_reaches_b_with_the_fields_the_api_got(fr
     forest, record, _, model_a = watchlist._models()
     X = model_a.build_features(Checkout(**fraud_api[0]))
     assert o["b_score"] == model_b.score_b(forest, model_b.b_features(X, record["spec"]))[0]
+
+
+# ---- why B was wrong (step 12.9) ----------------------------------------------
+
+FIRST_FIELDS = dict(secs_since_prev=None, card_network="visa", card_type="debit",
+                    email_domain="gmail.com")
+REPEAT_FIELDS = dict(secs_since_prev=600.0, card_network="discover", card_type="credit",
+                     email_domain="protonmail.com")
+
+
+def marked(top, side, verdict, fields, on_list=True):
+    """A hand-made watchlist order whose top B reason is (top, side)."""
+    return {"on_list": on_list, "verdict": verdict, "fields": fields,
+            "reasons": [{"feature": top, "side": side, "share": 0.001, "text": "..."}]}
+
+
+def test_patterns_group_marked_orders_by_top_reason_buyer_and_profile():
+    orders = ([marked("is_new_card", "high", "fine", FIRST_FIELDS)] * 3
+              + [marked("is_new_card", "high", "fraud", FIRST_FIELDS)]
+              + [marked("log_amount_ratio", "high", "fraud", REPEAT_FIELDS)])
+    p = feedback.watch_patterns(orders)
+    first = p["reason"]["First purchase"]
+    assert (first["marked"], first["fine"], first["fraud"]) == (4, 3, 1)
+    assert first["fraud_share"] == 0.25 and first["few"]
+    ratio = p["reason"]["This order compared with the buyer's average (high)"]
+    assert (ratio["marked"], ratio["fraud"], ratio["fraud_share"]) == (1, 1, 1.0)
+    assert list(p["reason"]) == ["First purchase",                      # most marked first
+                                 "This order compared with the buyer's average (high)"]
+    assert p["buyer"]["First purchase"]["marked"] == 4 and p["buyer"]["Repeat"]["marked"] == 1
+    assert p["profile"]["discover / credit / protonmail.com"]["fraud"] == 1
+
+
+def test_patterns_skip_unmarked_and_unlisted_orders():
+    orders = [marked("log_amount", "high", None, REPEAT_FIELDS),
+              marked("log_amount", "high", "fine", REPEAT_FIELDS, on_list=False)]
+    assert feedback.watch_patterns(orders) == {"reason": {}, "buyer": {}, "profile": {}}
+
+
+def test_patterns_trust_a_group_only_from_ten_marks():
+    orders = [marked("log_amount", "high", "fine", REPEAT_FIELDS)] * feedback.MIN_MARKS
+    assert not feedback.watch_patterns(orders)["reason"]["Order amount (high)"]["few"]
+    assert feedback.watch_patterns(orders[:-1])["reason"]["Order amount (high)"]["few"]
+
+
+def test_reason_labels_are_plain_words():
+    assert feedback.reason_label("is_new_card", "low") == "Repeat purchase"
+    assert feedback.reason_label("freq_email_domain", "low") == "Email domain (rare)"
+    assert feedback.reason_label("freq_card_network", "high") == "Card network (common)"
+    assert feedback.reason_label("log_count_1h", "high") == \
+        "Earlier orders by this buyer in the past hour (high)"
+    for feature in watchlist.PHRASES:                    # every B feature has a label
+        assert feedback.reason_label(feature, "high")
+
+
+def test_patterns_from_the_real_logs_and_model_b():
+    odd = order(1, ODD)
+    watchlist.mark([odd], "fine", "big but real")
+    p = feedback.watch_patterns()
+    top = watchlist.watchlist()[0]["reasons"][0]
+    label = feedback.reason_label(top["feature"], top["side"])
+    assert p["reason"] == {label: {"marked": 1, "fine": 1, "fraud": 0, "fraud_share": 0.0,
+                                   "few": True}}
+    assert list(p["buyer"]) == ["Repeat"]
+    assert list(p["profile"]) == ["discover / credit / protonmail.com"]
+    text = feedback_report.report()
+    assert "Why B was wrong" in text and label in text and "fewer than 10 marks" in text

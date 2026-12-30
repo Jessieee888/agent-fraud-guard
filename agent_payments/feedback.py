@@ -25,6 +25,18 @@ Model B watchlist (step 10.3, agent_payments/watchlist.py): per day of the check
 many paid orders B looked at, how many passed its line, and of those the reviewer marked,
 the share marked fraud ("did B find fraud that A let through?").
 
+Why B was wrong (step 12.9): the marked watchlist orders grouped three ways, with fine,
+fraud and share fraud per group:
+- B's top reason: the order's feature furthest from normal (watchlist.reasons). Model B
+  gives no reasons itself; an Isolation Forest isolates an order with random cuts, often
+  on a combination of features. So this is what was most unusual about the order, a hint
+  at what B reacted to, not proof.
+- Buyer type: first purchase (no earlier order) or repeat.
+- Profile: card network / card type / email domain sent to the fraud check.
+Only marked orders on the list count. A group with fewer than MIN_MARKS marks is flagged
+"few": too small to read anything into. It shows where B's alarms were wrong, never the
+fraud B did not list (no recall).
+
 In this project the reviewer is the demo user, so these numbers show how the loop works,
 not how good the model is (Model A is judged on IEEE-CIS labels, docs/plan.md step 10).
 """
@@ -36,6 +48,7 @@ from . import check_log, review_log, watchlist
 FLAG_ACTIONS = ("confirm", "hold", "block")
 ACTIONS = ("allow",) + FLAG_ACTIONS
 ALL_DAYS = "all"
+MIN_MARKS = 10       # fewer marks in a group: flagged "few" (too small to trust)
 
 
 def day_of(ts: float) -> str:
@@ -162,3 +175,50 @@ def watch_summary(orders: list[dict] | None = None) -> dict[str, dict]:
         d["list_rate"] = _share(d["on_list"], d["scored"])
         d["fraud_share"] = _share(d["fraud"], d["fraud"] + d["fine"])
     return _sorted(days)
+
+
+def reason_label(feature: str, side: str) -> str:
+    """B's top reason in plain words, for example "Order amount (high)"."""
+    if feature == "is_new_card":
+        return "First purchase" if side == "high" else "Repeat purchase"
+    name = watchlist.PHRASES[feature][0]
+    if feature.startswith("freq_"):
+        return f"{name} (rare)" if side == "low" else f"{name} (common)"
+    return f"{name} ({side})"
+
+
+def buyer_type(fields: dict) -> str:
+    return "First purchase" if fields.get("secs_since_prev") is None else "Repeat"
+
+
+def profile(fields: dict) -> str:
+    return " / ".join(str(fields.get(k) or "-")
+                      for k in ("card_network", "card_type", "email_domain"))
+
+
+def watch_patterns(orders: list[dict] | None = None) -> dict[str, dict]:
+    """Marked watchlist orders grouped by B's top reason, buyer type and profile.
+
+    Returns {"reason": {...}, "buyer": {...}, "profile": {...}}, each group a tally
+    {marked, fine, fraud, fraud_share, few}, most marked first.
+    orders: watchlist.all_orders() output (default: built from the logs).
+    """
+    orders = watchlist.all_orders() if orders is None else orders
+    marked = [o for o in orders if o["on_list"] and o.get("verdict") in watchlist.VERDICTS]
+    groupings = {
+        "reason": lambda o: reason_label(o["reasons"][0]["feature"], o["reasons"][0]["side"]),
+        "buyer": lambda o: buyer_type(o["fields"]),
+        "profile": lambda o: profile(o["fields"]),
+    }
+    out = {}
+    for name, key in groupings.items():
+        groups: dict[str, dict] = {}
+        for order in marked:
+            g = groups.setdefault(key(order), {"marked": 0, "fine": 0, "fraud": 0})
+            g["marked"] += 1
+            g[order["verdict"]] += 1
+        for g in groups.values():
+            g["fraud_share"] = _share(g["fraud"], g["marked"])
+            g["few"] = g["marked"] < MIN_MARKS
+        out[name] = dict(sorted(groups.items(), key=lambda kv: (-kv[1]["marked"], kv[0])))
+    return out

@@ -1,4 +1,5 @@
-"""Flag rate and flag precision per day (step 10.2) and the Model B watchlist (10.3). Read only.
+"""Flag rate and flag precision per day (step 10.2), the Model B watchlist (10.3) and why B
+was wrong (12.9). Read only.
 
     uv run python scripts/feedback_report.py
 
@@ -55,6 +56,19 @@ def watch_table(days: dict) -> list[str]:
     return lines
 
 
+PATTERN_TITLES = {"reason": "B's top reason", "buyer": "Buyer type", "profile": "Profile"}
+
+
+def patterns_table(groups: dict) -> list[str]:
+    width = max([len(name) for name in groups] + [5]) + 2
+    lines = [f"{'group':<{width}}{'marked':>7}{'fine':>6}{'fraud':>7}{'share fraud':>13}"]
+    for name, g in groups.items():
+        few = "   (fewer than 10 marks)" if g["few"] else ""
+        lines.append(f"{name:<{width}}{g['marked']:>7}{g['fine']:>6}{g['fraud']:>7}"
+                     f"{_pct(g['fraud_share']):>13}{few}")
+    return lines
+
+
 def report() -> str:
     rates = feedback.flag_rates()
     precision = feedback.flag_precision()
@@ -69,6 +83,14 @@ def report() -> str:
     out += ["", "Model B watchlist (paid orders A allowed or confirmed; on list = B score in "
             "its top 3.5% line; share fraud = fraud / marked)"]
     out += watch_table(watch) if watch else ["  No paid orders for B to look at yet."]
+    patterns = feedback.watch_patterns()
+    out += ["", "Why B was wrong (marked watchlist orders; top reason = the feature furthest "
+            "from normal, a hint, not proof)"]
+    if not patterns["reason"]:
+        out += ["  No watchlist order is marked yet."]
+    for name, groups in patterns.items():
+        if groups:
+            out += [f"{PATTERN_TITLES[name]}:"] + patterns_table(groups)
     out += ["", NOTE]
     return "\n".join(out)
 

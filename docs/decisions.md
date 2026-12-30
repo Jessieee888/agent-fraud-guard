@@ -2425,3 +2425,34 @@ Done by Jesslyn on the deployed app, 2026-12-30 and 2026-12-31:
 - Tested: 3 new tests (the tab lists and marks a paid unusual order, a marked order cannot
   be marked again, the Feedback tab shows the numbers), and the buyer-cannot-mark and
   reset tests extended. Full suite 860 passed.
+
+## 2026-12-31: "Why B was wrong" table (step 12.9)
+
+- Asked by Jesslyn: a way to see which kinds of orders Model B lists that reviewers mark
+  fine. `feedback.watch_patterns()` groups the **marked** watchlist orders three ways and
+  counts fine, fraud and share fraud per group:
+  1. B's top reason: the order's feature furthest from normal (the first of
+     `watchlist.reasons`, the same reasons the reviewer reads), in plain words, for
+     example "First purchase", "Email domain (rare)", "Order amount (high)".
+  2. Buyer type: first purchase (no earlier order) or repeat.
+  3. Profile: card network / card type / email domain sent to the fraud check (the
+     watchlist orders now carry those request fields).
+- Shown in three places from that one function: the website's Feedback tab, the local
+  dashboard's Feedback tab and `scripts/feedback_report.py`.
+- Caveat, written on every table: Model B gives no reasons. An Isolation Forest isolates
+  an order with random cuts, often on a combination of features, so "the feature furthest
+  from normal" is what was most unusual about the order, a hint at what B reacted to, not
+  proof. Example: maya buys 3 phones for $3,000 while her earlier orders averaged about
+  $20; only about 0.2% of training orders were that far above the buyer's average, so it
+  counts under "This order compared with the buyer's average (high)", and a "fine" mark
+  there hints that B raises false alarms on large one-off purchases.
+- A group with fewer than 10 marks (`MIN_MARKS`) is labelled "fewer than 10 marks": too
+  small to read anything into. The threshold is an assumption, not tuned.
+- Limits: only marked orders on the list count, so this shows where B's alarms were
+  wrong, never the fraud B did not list (no recall). Reviewer notes stay free text. It
+  changes nothing in Model B or its line: a person reads it and decides (for example, try
+  the per-buyer-group B from step 9 if "First purchase" is mostly fine). On the website
+  the marks come from demo visitors.
+- No new libraries. Tested: grouping by reason, buyer and profile, unmarked and unlisted
+  orders skipped, the 10-mark flag, labels for every B feature, the real logs through the
+  frozen Model B and the text report, the website and dashboard tabs.

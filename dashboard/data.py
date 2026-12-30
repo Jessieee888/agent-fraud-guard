@@ -105,3 +105,21 @@ def tier_counts(rows: list[dict]) -> dict[str, int]:
 def queue() -> list[dict]:
     """Reviews that need a decision now (pending holds, appealed blocks), oldest first."""
     return [r for r in review_log.all_reviews() if review_log.status(r) in review_log.NEEDS_DECISION]
+
+
+PATTERN_TITLES = {"reason": "B's top reason", "buyer": "Buyer type", "profile": "Profile"}
+PATTERNS_CAPTION = (
+    "Marked watchlist orders grouped three ways. B's top reason is the feature furthest "
+    "from normal: Model B gives no reasons itself and may have isolated the order on a "
+    "combination of features, so read it as a hint, not proof. Groups with fewer than "
+    "10 marks are too small to trust. This shows where B's alarms were wrong, not the "
+    "fraud B did not list.")
+
+
+def patterns_frame(groups: dict) -> pd.DataFrame:
+    """One feedback.watch_patterns() grouping as a table."""
+    return pd.DataFrame([{
+        "group": name, "marked": g["marked"], "fine": g["fine"], "fraud": g["fraud"],
+        "share fraud": "-" if g["fraud_share"] is None else f"{g['fraud_share']:.0%}",
+        "trust": "fewer than 10 marks" if g["few"] else "ok"}
+        for name, g in groups.items()])

@@ -187,6 +187,19 @@ def watch_numbers() -> None:
         "list rate": pct(d["list_rate"]), "fraud": d["fraud"], "fine": d["fine"],
         "unmarked": d["unmarked"], "share fraud": pct(d["fraud_share"])}
         for day, d in watch_days.items()]), hide_index=True)
+    patterns_section()
+
+
+def patterns_section() -> None:
+    st.subheader("Why B was wrong")
+    st.caption(data.PATTERNS_CAPTION)
+    patterns = feedback.watch_patterns()
+    if not patterns["reason"]:
+        st.info("No watchlist order is marked yet.")
+        return
+    for name, groups in patterns.items():
+        st.markdown(f"**{data.PATTERN_TITLES[name]}**")
+        st.dataframe(data.patterns_frame(groups), hide_index=True)
 
 
 def feedback_tab() -> None:

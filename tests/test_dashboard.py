@@ -173,6 +173,19 @@ def test_feedback_tab_numbers():
     assert watch[watch["day"] == "all"].iloc[0]["on list"] == 1
 
 
+def test_feedback_tab_shows_why_b_was_wrong():
+    seed_20()
+    [listed] = watchlist.watchlist()
+    watchlist.mark([listed["ref"]], "fine", "real buyer")
+    at = app()
+    assert not at.exception
+    assert "Why B was wrong" in [s.value for s in at.subheader]
+    groups = [d.value for d in at.dataframe if "trust" in d.value.columns]
+    assert len(groups) == 3                                   # reason, buyer type, profile
+    assert all(g.iloc[0]["fine"] == 1 and g.iloc[0]["trust"] == "fewer than 10 marks"
+               for g in groups)
+
+
 def test_restart_keeps_everything():
     refs = seed_20()
     at = app()

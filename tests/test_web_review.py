@@ -141,11 +141,13 @@ def test_a_marked_order_cannot_be_marked_again():
     assert len(watchlist.log_path().read_text(encoding="utf-8").splitlines()) == 1
 
 
-def test_feedback_tab_shows_the_watchlist_numbers():
-    paid_unusual()
+def test_feedback_tab_shows_the_watchlist_numbers_and_why_b_was_wrong():
+    watchlist.mark([paid_unusual()], "fine")
     at = reviewer_page()
     assert not at.exception
-    assert any(h.value == "Model B watchlist" for h in at.subheader)
+    headings = [h.value for h in at.subheader]
+    assert "Model B watchlist" in headings and "Why B was wrong" in headings
+    assert any(m.value == "**B's top reason**" for m in at.markdown)
 
 
 def test_reset_needs_the_checkbox_and_deletes_only_the_logs():

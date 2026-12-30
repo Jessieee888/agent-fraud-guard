@@ -97,7 +97,7 @@ Update the checkboxes as steps finish. Do one step per session.
 - [x] 9. Model B, comparison on the test set, combination rule (B not deployed; test split used once, results in `tests/results/test_results.json`)
 - [x] 10. Feedback loop and Streamlit dashboard (fraud-check log, flag rate and precision report, Model B watchlist, reviewer dashboard)
 - [ ] 11. README, test log, limitations, demo recording, buffer
-- [x] 12. Private demo website on Streamlit Community Cloud (`web/`, plan step 12): deployed 2026-12-30 at https://agent-fraud-guard-demo.streamlit.app/ (invite only); online checks passed 2026-12-31; Model B watchlist added to the reviewer page 2026-12-31
+- [x] 12. Private demo website on Streamlit Community Cloud (`web/`, plan step 12): deployed 2026-12-30 at https://agent-fraud-guard-demo.streamlit.app/ (invite only); online checks passed 2026-12-31; Model B watchlist and "Why B was wrong" table added 2026-12-31
 
 Cut line if time runs short: steps 1 to 6, 8 and 11 are required, plus the rules layer (step 6) and the feedback loop (step 10, required even without Streamlit). Cut first: anomaly score as a Model A feature, then the second anomaly method, then the autoencoder, then Model B, then Streamlit. Always keep fail-closed, the code-level guard, the rules layer, the feedback loop and the PR-AUC evaluation. Graph methods are a README next step only (see `docs/plan.md` section 8).
 

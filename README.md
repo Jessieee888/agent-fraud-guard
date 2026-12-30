@@ -270,7 +270,9 @@ The same agent, stores and fraud check as a private website on Streamlit Communi
   block) re-checked every 30 s, and the Gemini time of each turn.
 - **Reviewer:** approve or reject held orders with an internal note, all fraud checks
   with SHAP reasons, the Model B watchlist (mark paid orders fraud or fine), flag rate,
-  flag precision and the watchlist's share marked fraud, download the logs, reset the demo.
+  flag precision, the watchlist's share marked fraud and a "Why B was wrong" table
+  (marked orders grouped by B's most unusual feature, buyer type and profile; a hint, not
+  proof, since B gives no reasons itself), download the logs, reset the demo.
   Model B runs on the website itself (frozen, never refit); Model A stays on Render.
 - **Limits:** per UTC day, 40 messages for the whole site, 15 per buyer, 15 paid orders,
   500 characters per message (changeable in Secrets).

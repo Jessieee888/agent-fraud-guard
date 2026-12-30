@@ -228,6 +228,7 @@ def score_orders(rows: list[dict] | None = None) -> list[dict]:
             "b_score": score, "b_share": _share_at_or_above(ref["score_grid"], score),
             "on_list": score >= ref["line"],
             "reasons": reasons(Xb.iloc[i], X.iloc[i], row["fields"], ref),
+            "fields": row["fields"],
         })
     return orders
 
