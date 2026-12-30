@@ -105,7 +105,8 @@ def main() -> int:
     print("Open http://localhost:8501 - Ctrl+C to stop.")
     try:
         return subprocess.call([sys.executable, "-m", "streamlit", "run",
-                                str(ROOT / "dashboard" / "app.py")],
+                                str(ROOT / "dashboard" / "app.py"),
+                                "--server.address", "localhost"],
                                cwd=ROOT, env={**os.environ, **env})
     except KeyboardInterrupt:
         return 0

@@ -1,7 +1,10 @@
-# Reviewer dashboard (step 10.4): this computer only, and no usage statistics sent out.
-# Read by `uv run streamlit run dashboard/app.py` when run from the repo root.
+# Shared by the local dashboard, the local website and the website on Streamlit Community
+# Cloud (which reads this file from the repo root). No usage statistics are sent out.
+#
+# "This computer only" is NOT set here: on Streamlit Cloud a localhost-only address could
+# stop the app from being reached. The local commands add --server.address localhost
+# instead (README, CLAUDE.md, scripts/dashboard_demo.py, scripts/demo.py).
 [server]
-address = "localhost"
 port = 8501
 
 [browser]

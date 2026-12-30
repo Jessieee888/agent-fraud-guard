@@ -1,6 +1,6 @@
 """Reviewer dashboard (step 10.4). Local only, no login.
 
-    uv run streamlit run dashboard/app.py          (opens http://localhost:8501)
+    uv run streamlit run dashboard/app.py --server.address localhost   (opens http://localhost:8501)
 
 Four tabs, all read from the logs on every refresh:
 - Fraud checks: every checked checkout, counts per tier, filters and a detail view.

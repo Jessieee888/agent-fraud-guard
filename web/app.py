@@ -1,6 +1,6 @@
 """The private demo website (step 12): login, then the shop or the review queue.
 
-    Locally:  uv run streamlit run web/app.py   (needs .streamlit/secrets.toml, git-ignored;
+    Locally:  uv run streamlit run web/app.py --server.address localhost   (needs .streamlit/secrets.toml, git-ignored;
               copy web/secrets.example.toml and change the passwords)
     Online:   Streamlit Community Cloud, entrypoint web/app.py, accounts in its Secrets box.
 

@@ -231,7 +231,7 @@ uv run python scripts/review.py list                 # held and appealed orders
 uv run python scripts/review.py approve <ref> --note "..."
 uv run python scripts/review.py watch list           # Model B watchlist
 uv run python scripts/feedback_report.py             # flag rate and precision per day
-uv run streamlit run dashboard/app.py                # the dashboard, http://localhost:8501
+uv run streamlit run dashboard/app.py --server.address localhost   # the dashboard, http://localhost:8501
 ```
 
 To look at the dashboard with 20 made-up orders (its own logs, real logs untouched):

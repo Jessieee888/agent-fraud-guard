@@ -2351,3 +2351,15 @@ Rules written in notebook 04 (part 2) before running. Results:
 - Tested: 5 more tests (order of live items, the turn error, every call timed and logged
   without text, the summary, the page's time line). Full suite 857 passed.
 
+## 2026-12-30: Deploy preparation (step 12.7)
+
+- `.streamlit/config.toml` had `server.address = "localhost"` (step 10.4, to keep the
+  local dashboard off the home network). Streamlit Community Cloud reads that file from
+  the repo root (it cannot sit next to `web/app.py` for a single app), and its docs do not
+  say what a localhost-only address does there; it could stop the app from being reached.
+  Removed from the file; every local command now adds `--server.address localhost`
+  (README, CLAUDE.md, the dashboard's docstring, `scripts/dashboard_demo.py`,
+  `scripts/demo.py`). Checked: the dashboard started that way listens on 127.0.0.1 only.
+  `gatherUsageStats = false` and port 8501 stay. Plain `uv run streamlit run ...` without
+  the flag would now listen on the whole network, as Streamlit does by default.
+

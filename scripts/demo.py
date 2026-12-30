@@ -110,7 +110,8 @@ def main() -> int:
                    api_down=args.api_down)
     if args.command == "dashboard":
         print("Dashboard on the demo logs: http://localhost:8501 (Ctrl+C to stop)")
-        return run([sys.executable, "-m", "streamlit", "run", str(ROOT / "dashboard" / "app.py")])
+        return run([sys.executable, "-m", "streamlit", "run", str(ROOT / "dashboard" / "app.py"),
+                    "--server.address", "localhost"])
     lines = summary()
     print("\n".join(lines) if lines else f"No fraud checks yet in {DEMO}.")
     return 0
